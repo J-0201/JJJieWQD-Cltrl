@@ -4,7 +4,7 @@
 
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Web-3a7bd5)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-0.5.0-ff9f43)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.5.1-ff9f43)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-36d399)](LICENSE)
 
 中文说明请见 [README.md](README.md)。
@@ -14,7 +14,7 @@
 ## Highlights
 
 - **Multi-project workspace** with cached project switching, automatic specimen-height (H0) detection and read-only Abaqus job monitoring.
-- **Search-first export center**: collapsed categories, filters, keyword/type/job scope, **per-file checkboxes**, single download or ZIP of only the selected entries. Preview first, download only when you decide.
+- **Search-first export center**: collapsed categories, filters, keyword/type/job scope, **per-file checkboxes**, single download or ZIP of only the selected entries. Preview first, download only when you decide — every download opens a native **Save As** dialog defaulting to your Downloads folder with a suggested filename and confirms the saved path and size.
 - **In-memory preview service**: static charts are computed as SVG in memory; curve GIF animations and PNG keyframe sheets are rendered frame-by-frame with Pillow in memory; raw image/GIF artefacts are streamed inline. Browsing previews leaves **no files** in your project, app, or temp folders. For real ODB contours, a single `abaqus cae noGUI` child process exports viewport frames into a one-shot temp directory that is always deleted in `finally`; disk writes happen only on explicit download, and multi-file ZIPs are deleted after transfer.
 - **Metamaterial chart pack** — 18 per-job charts + 13 project comparison charts:
   nominal stress–strain, force–strain, force–displacement, energy components, EA, SEA, energy-absorption efficiency η, KE/IE stability, global/layer-wise dynamic Poisson's ratio, lateral width change, layer strain profiles/heatmaps, PEEQ, load balance, indenter velocity, STA energy, peak/CFE/SEA bar comparisons and SEA–peak-stress Pareto trade-off.

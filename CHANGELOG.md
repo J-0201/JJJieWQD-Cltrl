@@ -4,6 +4,18 @@ All notable changes to JJJieWQD-Cltrl are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.1] - 2026-12-30
+
+### Fixed
+
+- **导出/下载无法选择保存位置**：点击单文件下载、多选打包或原始文件下载时，现在会先弹出系统原生“另存为”对话框，默认定位到当前用户的“下载”文件夹并预填建议文件名（例如 `DEMO_FAST_3MPS_stress_strain.svg` 或 `<项目名>_所选导出_<N>项.zip`）；用户可自由选择任意文件夹与文件名，取消对话框会静默恢复，不显示报错。
+
+### Changed
+
+- 桌面端由桌面进程直接保存到用户选择的位置：原始文件与多选 ZIP 以分块 `shutil.copyfile` 流式写盘（不经过浏览器 Blob，不增加大内存占用），生成类文件直接写出；保存成功后在提示中显示完整保存路径与文件大小。
+- 浏览器版本保留 File System Access API（`showSaveFilePicker`）流式写入，缺失该 API 的环境自动降级为浏览器下载。
+- 导出中心底部提示明确“下载前选择保存位置（默认‘下载’文件夹）· 多选打包 ZIP 仅含所选”；版本号提升至 `0.5.1`。
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

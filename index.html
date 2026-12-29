@@ -902,7 +902,7 @@ pre.log{background:#050c18;border:1px solid var(--line);border-radius:11px;paddi
       <div class="fx-footer">
         <div class="fx-sel-info" id="exportCountText">正在加载可导出文件…</div>
         <div class="fx-footer-actions">
-          <span class="fx-foot-hint" id="fxFootHint">单选直接下载原/生成文件 · 多选打包 ZIP 仅含所选</span>
+          <span class="fx-foot-hint" id="fxFootHint">下载前选择保存位置（默认“下载”文件夹）· 多选打包 ZIP 仅含所选</span>
           <button type="button" class="btn ghost" id="cancelExportBtn">关闭</button>
           <button type="submit" class="btn primary" id="submitExportBtn" disabled>请先选择文件</button>
         </div>
@@ -1827,7 +1827,7 @@ function fxUpdateFooter(){
     el.innerHTML=`已选 <b>${sel.length}</b> 个文件<span class="sep">·</span>${esc(parts.join(' / '))}${sizeTxt}`;
   }
   const btn=$('#submitExportBtn');
-  if(btn){btn.disabled=!sel.length||fxState.downloading;btn.textContent=fxState.downloading?'已开始下载…':(sel.length?`下载所选（${sel.length} 个）`:'请先选择文件')}
+  if(btn){btn.disabled=!sel.length||fxState.downloading;btn.textContent=fxState.downloading?'正在下载…':(sel.length?`下载所选（${sel.length} 个）`:'请先选择文件')}
   fxUpdateLeftSummary();
   fxSyncPreviewButtons();
 }
@@ -2168,20 +2168,106 @@ function fxLoadCatalog(refresh=false){
     $('#previewBody').innerHTML=`<div class="fx-error-box"><b>无法加载导出目录</b>${esc(ex.message)}<button type="button" data-action="retry-catalog">重新加载</button></div>`;
   });
 }
-function fxDownload(ids,{button=null}={}){
+function fxSuggestedSaveName(only,list){
+  if(only&&only.filename)return only.filename;
+  const p=state.projects.find(x=>x.id===state.projId);
+  return `${(p&&p.name)||'JJJieWQD-Cltrl'}_所选导出_${list.length}项.zip`;
+}
+async function fxPickSaveHandle(suggestedName){
+  if(typeof window.showSaveFilePicker!=='function')return {supported:false};
+  try{
+    let handle;
+    try{
+      handle=await window.showSaveFilePicker({suggestedName,startIn:'downloads'});
+    }catch(ex){
+      if(ex&&ex.name==='TypeError')handle=await window.showSaveFilePicker({suggestedName});
+      else throw ex;
+    }
+    return {supported:true,handle};
+  }catch(ex){
+    if(ex&&ex.name==='AbortError')return {supported:true,cancelled:true};
+    return {supported:true,error:ex};
+  }
+}
+async function fxNativeSaveExport(list,saveName){
+  const api=window.pywebview&&window.pywebview.api;
+  if(!api||typeof api.save_export!=='function')return {supported:false};
+  try{
+    const res=await api.save_export(state.projId,list,saveName);
+    if(res&&res.cancelled)return {supported:true,cancelled:true};
+    if(res&&res.ok&&res.saved)return {supported:true,saved:res};
+    return {supported:true,error:new Error((res&&res.error)||'保存失败')};
+  }catch(ex){return {supported:true,error:ex}}
+}
+async function fxDownload(ids,{button=null}={}){
   const err=$('#exportError');err.className='form-error';err.textContent='';
   const list=[...new Set((ids||[]).filter(id=>fxState.byId.has(id)))];
   if(!list.length){err.textContent='请至少勾选一个文件。';err.classList.add('show');return}
   if(fxState.downloading)return;
   fxState.downloading=true;
   const old=button?button.textContent:'';
-  if(button){button.disabled=true;button.textContent='正在准备下载…'}
+  if(button){button.disabled=true;button.textContent='选择保存位置…'}
   fxUpdateFooter();
   const url=`/api/export/download?project=${encodeURIComponent(state.projId)}&files=${encodeURIComponent(list.join(','))}`;
   const only=list.length===1?fxState.byId.get(list[0]):null;
-  const finish=()=>{setTimeout(()=>{fxState.downloading=false;if(button){button.disabled=false;button.textContent=old}fxUpdateFooter()},1000)};
+  const saveName=fxSuggestedSaveName(only,list);
+  const reset=()=>{fxState.downloading=false;if(button){button.disabled=false;button.textContent=old}fxUpdateFooter()};
+  const finish=()=>setTimeout(reset,1000);
+  const native=await fxNativeSaveExport(list,saveName);
+  if(native.cancelled){reset();return}
+  if(native.saved){
+    const info=native.saved;
+    toast(`已保存：${info.path||info.name||saveName} · ${fxFmtSize(info.size||0)}`);
+    finish();
+    return;
+  }
+  if(native.error){
+    err.textContent=(native.error&&native.error.message)||'保存失败';err.classList.add('show');reset();return;
+  }
+  const picked=await fxPickSaveHandle(saveName);
+  if(picked.cancelled){reset();return}
+  if(picked.supported&&picked.handle){
+    const handle=picked.handle;
+    try{
+      if(button)button.textContent='正在准备文件…';
+      const resp=await fetch(url);
+      if(!resp.ok){let msg='下载失败 HTTP '+resp.status;try{const j=await resp.json();msg=j.error||msg}catch(_){}throw new Error(msg)}
+      const total=Number(resp.headers.get('Content-Length')||0);
+      const writable=await handle.createWritable();
+      let received=0,lastTick=0;
+      try{
+        if(resp.body&&resp.body.getReader){
+          const reader=resp.body.getReader();
+          while(true){
+            const {done,value}=await reader.read();
+            if(done)break;
+            await writable.write(value);
+            received+=value.byteLength;
+            const now=performance.now();
+            if(now-lastTick>200){
+              lastTick=now;
+              if(button)button.textContent=total?`正在保存 ${Math.min(99,Math.round(received/total*100))}%…`:`正在保存 ${fxFmtSize(received)}…`;
+            }
+          }
+        }else{
+          const blob=await resp.blob();await writable.write(blob);received=blob.size;
+        }
+        await writable.close();
+      }catch(ex){
+        try{await writable.abort()}catch(_){}
+        try{await handle.remove()}catch(_){}
+        throw ex;
+      }
+      toast(`已保存：${handle.name||saveName} · ${fxFmtSize(received)}`);
+      finish();
+    }catch(ex){
+      err.textContent=(ex&&ex.message)||'保存失败';err.classList.add('show');reset();
+    }
+    return;
+  }
+  if(picked.error)console.warn('showSaveFilePicker unavailable, falling back to browser download:',picked.error);
   if(only&&only.kind!=='raw'){
-    // small generated download: fetch blob for clear error reporting (SVG/CSV/JSON/HTML kept only briefly)
+    // fallback for browsers without File System Access: small generated download as Blob
     fetch(url).then(async r=>{
       if(!r.ok){let msg='下载失败 HTTP '+r.status;try{const j=await r.json();msg=j.error||msg}catch(_){}throw new Error(msg)}
       return r.blob();
@@ -2190,15 +2276,14 @@ function fxDownload(ids,{button=null}={}){
       toast(`已下载：${only.filename} · ${fxFmtSize(blob.size)}`);
       finish();
     }).catch(ex=>{
-      err.textContent=ex.message;err.classList.add('show');fxState.downloading=false;if(button){button.disabled=false;button.textContent=old}fxUpdateFooter();
+      err.textContent=ex.message;err.classList.add('show');reset();
     });
     return;
   }
-  // streaming path: raw files and multi-file ZIP are streamed straight to disk by the browser (no Blob in console RAM)
+  // fallback streaming path: raw files and multi-file ZIP are streamed straight to disk by the browser (no Blob in console RAM)
   try{
-    const ifr=document.createElement('iframe');ifr.style.display='none';ifr.src=url;
-    document.body.appendChild(ifr);setTimeout(()=>{try{ifr.remove()}catch(_){}} ,1800000);
-    toast(list.length===1?`已开始下载：${only.filename}`:`已开始下载所选 ${list.length} 个文件（ZIP 仅含所选）`);
+    const a=document.createElement('a');a.href=url;a.download=saveName;a.style.display='none';document.body.appendChild(a);a.click();a.remove();
+    toast(only?`已开始下载：${only.filename}`:`已开始下载所选 ${list.length} 个文件（ZIP 仅含所选）`);
   }catch(ex){err.textContent=ex.message;err.classList.add('show')}
   finish();
 }

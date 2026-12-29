@@ -2145,7 +2145,7 @@ def export_preview(project: dict, job_name: str = "", rel_dir: str = "", item: s
 # ---------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "JJJieWQD-Cltrl/0.5.0"
+    server_version = "JJJieWQD-Cltrl/0.5.1"
 
     def log_message(self, fmt, *args):
         stream = sys.stderr
@@ -2365,7 +2365,7 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
         try:
             if path == "/api/health":
-                self.send_json({"ok": True, "time": now_iso(), "version": "0.5.0"})
+                self.send_json({"ok": True, "time": now_iso(), "version": "0.5.1"})
                 return
             if path == "/api/system":
                 self.send_json(system_status())
@@ -2584,7 +2584,7 @@ def main():
         return 0
     url = f"http://{HOST}:{PORT}/"
     warm_caches_async()
-    print(f"JJJieWQD-Cltrl console v0.5.0: {url}")
+    print(f"JJJieWQD-Cltrl console v0.5.1: {url}")
     print(f"Project registry: {CONFIG_FILE}")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()

@@ -184,7 +184,7 @@ class HttpSmokeTests(unittest.TestCase):
     def test_health_and_catalog(self):
         health = self._get_json("/api/health")
         self.assertTrue(health.get("ok"))
-        self.assertEqual(health.get("version"), "0.5.0")
+        self.assertEqual(health.get("version"), "0.5.1")
         catalog = self._get_json("/api/export/catalog?project=demo_project")
         self.assertEqual(catalog["counts"]["charts"], 67)
         self.assertEqual(catalog["counts"]["animations"], 16)
@@ -205,6 +205,19 @@ class HttpSmokeTests(unittest.TestCase):
         pv = self._get_json("/api/export/preview?" + qp)
         self.assertEqual(pv.get("type"), "image")
         self.assertTrue(pv.get("data_url", "").startswith("data:image/png;base64,"))
+
+
+class DesktopHelperTests(unittest.TestCase):
+    def test_safe_save_filename_and_version(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("desktop_app", ROOT / "desktop" / "desktop_app.py")
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertEqual(mod.APP_VERSION, "0.5.1")
+        self.assertEqual(mod._safe_save_filename(r"..\evil/name.svg"), "name.svg")
+        self.assertEqual(mod._safe_save_filename(""), "JJJieWQD-Cltrl_export.bin")
+        self.assertEqual(mod._safe_save_filename('a<b>c:d"e|f?g*h'), "abcdefgh")
+        self.assertEqual(len(mod._safe_save_filename("x" * 400)), 180)
 
 
 if __name__ == "__main__":

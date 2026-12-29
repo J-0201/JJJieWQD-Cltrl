@@ -23,9 +23,9 @@ from pathlib import Path
 
 APP_NAME = "JJJieWQD-Cltrl"
 APP_TITLE = "JJJieWQD-Cltrl · Abaqus 本机工作台"
-APP_VERSION = "0.5.0"
-APP_USER_MODEL_ID = "JJJieWQD.Cltrl.Desktop.0.5.0"
-REQUIRED_SERVER_VERSION = "0.5.0"
+APP_VERSION = "0.5.1"
+APP_USER_MODEL_ID = "JJJieWQD.Cltrl.Desktop.0.5.1"
+REQUIRED_SERVER_VERSION = "0.5.1"
 DEFAULT_PORT = 8765
 
 
@@ -173,6 +173,36 @@ def start_backend(preferred_port: int):
     raise RuntimeError(f"无法启动本机控制台服务：{last_error}")
 
 
+def _downloads_dir() -> Path:
+    """Best-effort Windows Downloads folder, with a portable fallback."""
+    try:
+        import winreg
+
+        key = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+        )
+        try:
+            value, _ = winreg.QueryValueEx(key, "{374DE290-123F-4565-9164-39C4925E467B}")
+        finally:
+            winreg.CloseKey(key)
+        expanded = Path(os.path.expandvars(str(value)))
+        if expanded.exists():
+            return expanded
+    except Exception:
+        pass
+    candidate = Path.home() / "Downloads"
+    return candidate if candidate.exists() else Path.home()
+
+
+def _safe_save_filename(name: str) -> str:
+    """Keep only a safe basename for the Save dialog's suggested name."""
+    base = os.path.basename(str(name or "").replace("\\", "/")).strip()
+    base = "".join(ch for ch in base if ch not in '<>:"/\\|?*' and ord(ch) >= 32)
+    base = base.strip(". ")
+    return base[:180] or "JJJieWQD-Cltrl_export.bin"
+
+
 class DesktopApi:
     """JavaScript bridge exposed to the WebView2 page as window.pywebview.api."""
 
@@ -233,6 +263,104 @@ class DesktopApi:
             result["error"] = str(exc)
             logging.exception("Could not invoke native folder dialog")
         return result
+
+    def save_export(self, project_id: str, file_ids: list, suggested_name: str = "") -> dict:
+        """Show the native Save As dialog (default: Downloads) and save selected exports.
+
+        The write happens inside this desktop process: raw files and ZIP archives
+        are streamed straight to disk with shutil.copyfile (no large browser Blob),
+        so memory stays low and the user explicitly picks the destination path.
+        """
+        window = self._window
+        if window is None:
+            return {"ok": False, "error": "桌面窗口尚未就绪"}
+        ids = [str(x).strip() for x in (file_ids or []) if str(x).strip()]
+        if not ids:
+            return {"ok": False, "error": "请至少勾选一个文件"}
+        suggested = _safe_save_filename(suggested_name or "JJJieWQD-Cltrl_export.bin")
+        downloads = _downloads_dir()
+        picked = {"path": "", "error": ""}
+
+        def _show() -> None:
+            try:
+                import webview
+
+                picked_raw = window.create_file_dialog(
+                    webview.FileDialog.SAVE,
+                    directory=str(downloads),
+                    save_filename=suggested,
+                )
+                if isinstance(picked_raw, str):
+                    picked["path"] = picked_raw
+                elif picked_raw:
+                    picked["path"] = os.fspath(picked_raw[0])
+            except Exception as exc:
+                picked["error"] = str(exc)
+                logging.exception("Native save dialog failed")
+
+        try:
+            native = getattr(window, "native", None)
+            if native is not None:
+                from System import Action
+
+                native.Invoke(Action(_show))
+            else:
+                _show()
+        except Exception as exc:
+            logging.exception("Could not invoke native save dialog")
+            return {"ok": False, "error": str(exc)}
+        if picked["error"]:
+            return {"ok": False, "error": picked["error"]}
+        if not picked["path"]:
+            return {"ok": True, "cancelled": True}
+        dest = Path(picked["path"])
+        try:
+            import export_engine
+            import server
+
+            project = server.get_project(str(project_id or ""))
+            if not project:
+                raise ValueError("未找到项目，请刷新后重试")
+            h0 = server.parse_h0(Path(project["path"]), project)
+            ctx = export_engine.get_context(project, h0)
+            entries = export_engine.select_entries(ctx, ids)
+            if dest.exists() and dest.is_dir():
+                raise ValueError("保存位置是一个文件夹，请选择文件名")
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if len(entries) == 1:
+                entry = entries[0]
+                if entry["kind"] == "raw":
+                    src = Path(entry["path"])
+                    if not src.is_file():
+                        raise FileNotFoundError("原始文件已不存在：" + entry["filename"])
+                    if os.path.normcase(os.path.abspath(src)) == os.path.normcase(os.path.abspath(dest)):
+                        raise ValueError("不能覆盖项目里的原始文件，请另选保存位置")
+                    shutil.copyfile(src, dest)
+                    size = dest.stat().st_size
+                else:
+                    data, _ctype, _filename = export_engine.render_download(ctx, entry)
+                    dest.write_bytes(data)
+                    size = len(data)
+            else:
+                tmp_path = None
+                try:
+                    tmp_path, _zip_name = export_engine.build_zip(ctx, entries)
+                    shutil.copyfile(tmp_path, dest)
+                    size = dest.stat().st_size
+                finally:
+                    if tmp_path:
+                        try:
+                            os.unlink(tmp_path)
+                        except Exception:
+                            pass
+            logging.info("Export saved to %s (%s bytes, %d file id(s))", dest, size, len(ids))
+            return {
+                "ok": True, "saved": True, "path": str(dest),
+                "name": dest.name, "size": int(size),
+            }
+        except Exception as exc:
+            logging.exception("Saving export failed")
+            return {"ok": False, "error": str(exc) or "保存失败"}
 
 
 def launch_edge_fallback(url: str, data_dir: Path) -> None:

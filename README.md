@@ -1,0 +1,243 @@
+# JJJieWQD-Cltrl
+
+> **桀桀桀出品** · 本地 Abaqus 仿真工作台 —— 把作业监控、数据整理和超材料图表预览装进一个轻量桌面应用。
+
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Web-3a7bd5)
+[![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)](https://www.python.org/)
+[![Version](https://img.shields.io/badge/version-0.5.0-ff9f43)](CHANGELOG.md)
+[![License](https://img.shields.io/badge/license-MIT-36d399)](LICENSE)
+
+**JJJieWQD-Cltrl** 面向 Abaqus 显式动力学 / 超材料（负泊松比、蜂窝、点阵、吸能结构）课题组：只读扫描本地项目目录，自动识别作业、STA、INP、ODB 与提取数据；在应用内**实时计算并预览 18 类单作业图表、13 类项目对比图表、4 类单作业曲线动图/拼图、4 类项目对比曲线动图/拼图，以及直接从真实 ODB 无界面导出的 Abaqus 云图动图与关键帧拼图**，觉得有用再逐文件下载，绝不把预览产物写进项目目录或磁盘缓存。
+
+![主界面](docs/screenshots/main.png)
+
+## 目录
+
+- [核心特性](#核心特性)
+- [预览不落盘：临时预览服务](#预览不落盘临时预览服务)
+- [图表与动图](#图表与动图)
+- [快速开始](#快速开始)
+- [配置说明](#配置说明)
+- [桌面端构建](#桌面端构建)
+- [环境变量](#环境变量)
+- [目录结构](#目录结构)
+- [数据格式与只读声明](#数据格式与只读声明)
+- [意见反馈](#意见反馈)
+- [贡献与许可](#贡献与许可)
+
+## 核心特性
+
+- **多项目管理**：添加任意本地项目目录，侧栏切换带缓存与切换遮罩；所有项目只登记路径，不搬移文件。
+- **H0 自动识别**：从 INP 几何 / STA / 提取摘要自动推断试件初始高度，也可手动覆盖。
+- **本机 Abaqus 只读监控**：读取 `.sta` / `.msg` / `.log` / 日志，展示运行中作业、增量步、应变与异常；**不自动终止、不删除作业**。
+- **底部资源状态栏**：实时采样本机 CPU、内存、GPU、显存、温度、磁盘剩余空间（Windows 下优先读取性能计数器 / nvidia-smi，失败时优雅降级）。
+- **查找式导出中心**：默认按“单作业图表 / 项目对比 / 曲线动图与关键帧 / Abaqus 真实云图 / 派生数据表 / 报告与汇总 / 原始文件”折叠；按关键词、图表类型、作业/项目、范围检索；**逐文件勾选**，单选直接下载、多选只打包所选文件为 ZIP。
+- **先预览、后下载**：点击条目即生成预览（SVG 图表、曲线 GIF 动图、真实云图 GIF、PNG 拼图或流式原始媒体），下载按钮只在用户确认后触发。
+- **超材料专属分析**：名义应力—应变、载荷—应变、能量分量、EA、SEA、吸能效率 η、KE/IE 稳定性、动态泊松比 ν_yx / ν_yz、分层泊松比、层应变热图、PEEQ、CFE、Pareto 权衡图等。
+- **Abaqus 真实云图动图（核心特性）**：对项目目录中存在 `.odb` 的作业，应用按需以 `abaqus cae noGUI` 只读逐帧导出原生 viewport 云图，提供 **S, Mises / U, U1 / U, U2 / U, Magnitude / PEEQ 动图**与 **S, Mises / U, U1 关键帧拼图**。保留 Abaqus 原生图例与坐标三轴、默认变形显示；仅在预览或下载时启动单个 CAE 子进程，用完即杀并清理临时帧，应用主进程从不加载 ODB 数组。演示项目不含 ODB，不会出现该分类。
+- **曲线动图与关键帧**：由已提取曲线在内存中逐帧生成的动态泊松比演化、应力—应变逐点生长、吸能累积与能量分配堆叠条、曲线关键帧拼图；项目对比含峰值应力/SEA 竞速、曲线同步扫描、2×2 关键帧。纯数据曲线动画，不冒充云图。
+- **公平展示**：演示项目中的动画与图表均由合成数据生成，供界面与流程体验使用，不代表真实仿真或论文数据。
+- **界面与品牌**：支持窗口全屏 / F11、导出中心贴边满屏、1366×768 至 2560×1440 响应式布局；背景极淡的“桀桀桀出品”行楷水印（不遮挡内容）与暖橙色应用图标。
+- **低内存设计**：按需读取与实时生成，预览不缓存大数组、不落盘；真实云图限帧、限宽、串行执行，仅缓存最近 4 组小帧；原始大文件与最终下载均流式传输；仅保留小型上下文 LRU 缓存并在切换项目时更新。
+
+## 预览不落盘：临时预览服务
+
+应用的预览是一条**纯内存临时预览服务**链路：
+
+| 预览类型 | 生成/传输方式 | 是否写入磁盘 |
+| --- | --- | --- |
+| 静态图表（SVG） | `analysis_charts.py` 在内存计算并返回 SVG 文本 | 否 |
+| 曲线动图 / 关键帧（GIF / PNG） | `animation_engine.py` 用 Pillow 逐帧在内存绘制、压缩并返回字节，再以 data URL 交给预览区 | 否 |
+| Abaqus 真实云图（GIF / PNG） | `odb_cloud_engine.py` 按需启动 `abaqus cae noGUI` 子进程，把 ODB 逐帧导出到一次性的系统临时目录，Pillow 在内存裁切、拼图/合成后**立即删除整个临时目录**；子进程超时会被整棵进程树终止 | 仅一次性临时帧，`finally` 自动清理，不写项目/应用目录 |
+| 原始图片 / GIF 作业产物 | `/api/export/asset` 按 1 MB 分块流式内联读取原文件，不复制、不整体载入内存 | 否（只读原文件） |
+| 原始文本 / CSV 表格 | 预览时按需读取，截断/分页逻辑见 `export_engine.py` | 否 |
+| 点击“下载” | 浏览器把所选文件保存到你选择的下载位置 | 是（用户主动操作） |
+| 多选打包下载 | 仅在用户提交下载后创建一次性 ZIP，发送完毕立即删除 | 临时文件，自动清理 |
+
+因此，**浏览、切换、反复预览静态图表与曲线动图不会在项目目录、应用目录或系统临时目录留下图片/GIF 文件**；真实云图导出时的临时帧目录在请求结束即被删除。退出应用即释放内存预览缓存。冒烟测试 `tests/test_smoke.py` 中 `test_preview_does_not_write_files` 会对项目目录做前后快照对比。
+
+## 图表与动图
+
+### 单作业静态图（18 类）
+
+- **力学响应**：名义应力—名义应变、载荷—名义应变、载荷—位移、压头速度—时间、顶底板载荷一致性
+- **能量与吸能**：能量分量时程、累计吸能 EA—应变、比吸能 SEA—应变、吸能效率 η—应变、3% 后 KE/IE 稳定性、STA 动能/总能量—时间
+- **泊松比与变形**：动态泊松比 ν_yx / ν_yz、分层泊松比 ν_yx、分层泊松比 ν_yz、侧向宽度变化、分层轴向应变分布、层应变演化热图
+- **塑性**：最大等效塑性应变 PEEQ—应变
+
+### 项目对比静态图（13 类）
+
+多作业应力—应变 / 载荷—应变 / EA—应变 / SEA—应变 / 动态泊松比曲线对比；峰值应力、峰值载荷、末态 SEA、总吸能 EA、压溃力效率 CFE、3% 后最大 KE/IE、末态动态泊松比柱状对比；SEA—峰值应力 Pareto 权衡散点图。
+
+### 曲线动图与关键帧（单作业 4 类 + 项目对比 4 类，应用实时生成）
+
+| 类型 | 产物 | 说明 |
+| --- | --- | --- |
+| 动态泊松比演化动图 | GIF | ν_yx、ν_yz 曲线与参考线同步展示 |
+| 应力—应变生长动图 | GIF | 曲线逐点生长、当前点读数、峰值/平台标注 |
+| 吸能累积与能量分配动图 | GIF | EA 扫描与能量分量动态堆叠条 |
+| 曲线关键帧拼图 | PNG | 8 个加载阶段曲线快照拼成 4×2 总览图 |
+| 峰值应力 / SEA 竞速动图 | GIF | 项目内各作业条形随应变增长并自动排序 |
+| 多作业曲线同步扫描动图 | GIF | 多作业应力—应变同步扫描并标记当前头点 |
+| 多作业曲线关键帧拼图 | PNG | 4 个加载阶段的 2×2 对比拼图 |
+
+### Abaqus 真实云图动图（每个含 ODB 作业 7 类）
+
+| 类型 | 产物 | 变量 / 说明 |
+| --- | --- | --- |
+| 真实云图动图 | GIF | `S, Mises`、`U, U1`、`U, U2`、`U, Magnitude`、`PEEQ` 逐帧导出合成，保留 Abaqus 原生图例与坐标三轴 |
+| 真实云图关键帧拼图 | PNG | `S, Mises`、`U, U1` 等间隔帧拼成 3×2 总览图，适合直接放入汇报/论文 |
+
+> 真实云图由本机 `abaqus cae noGUI` 只读打开 ODB，使用 Abaqus 默认变形显示逐帧 `printToFile` 导出，再由 Pillow 裁掉顶部标题条并合成；不重绘、不伪造云图。缺少 Abaqus 的机器仍会列出条目并提示安装/配置 `JJJ_ABAQUS_CMD`，不会崩溃或误启动计算。大 ODB 会自动降帧数（6–12 帧）并在预览后自动清理临时帧。
+
+完整清单、ID 规则与渲染尺寸见 [docs/CHARTS_AND_ANIMATIONS.md](docs/CHARTS_AND_ANIMATIONS.md)。
+
+| 导出中心（默认折叠） | 图表实时预览 |
+| --- | --- |
+| ![导出中心](docs/screenshots/export-center.png) | ![图表预览](docs/screenshots/chart-preview.png) |
+
+| 动图实时预览 | 原始 GIF 产物流式预览 |
+| --- | --- |
+| ![动图预览](docs/screenshots/animation-preview.png) | ![原始产物预览](docs/screenshots/raw-media-preview.png) |
+
+## 快速开始
+
+### 环境要求
+
+- Python **3.10+**（开发与测试使用 3.13）
+- 预览图表 / 曲线动图需要 `Pillow>=10.0`；不安装 Pillow 时静态图表与 HTTP 控制台仍可用，动图条目会给出明确提示
+- Windows 10/11 桌面端需要 WebView2 Runtime（Windows 11 默认自带）
+- 可选：本机 Abaqus/CAE 2022–2026（仅用于**真实 ODB 云图**按需导出，命令名 `abaqus` 或 `abaqus.bat`；可用 `JJJ_ABAQUS_CMD` 指定）；演示项目不含 ODB，不需要 Abaqus
+
+### 从源码运行（网页控制台 + 临时预览服务）
+
+```powershell
+git clone <your-fork-url>/JJJieWQD-Cltrl.git
+cd JJJieWQD-Cltrl
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+Copy-Item projects.example.json projects.json
+python server.py
+```
+
+启动后自动打开 `http://127.0.0.1:8765/`。`projects.json` 已包含相对路径演示项目 `examples/demo_project`，可立即体验全部图表与动图；随后点击侧栏“＋ 添加本地项目”登记自己的 Abaqus 项目目录。
+
+> 不习惯命令行：双击 `start_console.bat`（要求 `python` 已在 PATH 中）。
+
+### 演示项目
+
+```powershell
+python examples/make_demo_project.py   # 重新生成合成演示数据
+python server.py --no-browser
+```
+
+演示数据全部由 `examples/make_demo_project.py` 合成，**不是**真实试验/论文数据，也**不是**可直接提交求解的 INP。每个演示作业含 `*_curve.csv`、`*.sta`、`*.inp`、`extracted/<job>/` 下的 `summary.json`、`layers.csv`、`peq.csv`、`lateral_frames.json`。另附带两个从生成动图复制的媒体样例（`DEMO_FAST_3MPS_PLATEN_deformation.gif`、`DEMO_FAST_3MPS_PLATEN_keyframes.png`），用于演示“原始作业产物”的流式预览；演示项目没有 ODB，因此“Abaqus 真实云图”分组只在你的真实作业目录中包含 `.odb` 时出现。
+
+## 配置说明
+
+`projects.json` 由应用自动维护，默认位于源码目录旁（桌面端会依次寻找 exe 同目录 / 父目录 / `data/projects.json`，也可用 `FEA_CONSOLE_DATA_DIR` 指定）。格式：
+
+```json
+{
+  "projects": [
+    {
+      "id": "demo_project",
+      "name": "demo_project",
+      "path": "examples/demo_project",
+      "height_mm": 6.1,
+      "height_source": "INP 几何 · DEMO_MID_0P3MPS.inp / SPECIMEN（Y 向高度）",
+      "note": "Synthetic demo project.",
+      "added_at": "2026-12-30T00:00:00"
+    }
+  ]
+}
+```
+
+- `path` 可以是绝对路径，也可以是**相对 `projects.json` 所在目录**的相对路径。
+- `height_mm` 为试件初始高度 H0；可在界面顶部 H0 快捷弹层修改，或添加项目时自动识别。
+- 真实项目配置属于个人数据，已被 `.gitignore` 忽略，请勿提交 `projects.json`。
+
+## 桌面端构建
+
+桌面端使用原生 WebView2 窗口（`pywebview`）承载同一套界面，由 PyInstaller 打包为便携单文件 exe：
+
+```powershell
+pip install -r requirements-desktop.txt
+pwsh ./desktop/build_desktop.ps1 -Python "C:\Path\To\python.exe"
+```
+
+产物位于 `dist/JJJieWQD-Cltrl.exe`（默认），并生成 `desktop/app.ico`。脚本参数：
+
+- `-Python`：打包使用的 Python（或设置 `FEA_BUILD_PYTHON`）
+- `-DistDir` / `-WorkDir`：输出目录与构建临时目录
+- `-AppName`：默认 `JJJieWQD-Cltrl`
+
+> 仓库与源码压缩包不包含已构建 exe；CI 只运行冒烟测试，不发布二进制。
+
+## 环境变量
+
+| 变量 | 作用 |
+| --- | --- |
+| `RHFP_CONSOLE_PORT` | HTTP 端口，默认 `8765` |
+| `FEA_CONSOLE_HOME` | 应用资源目录（默认 `server.py` 所在目录） |
+| `FEA_CONSOLE_INDEX` | 指定 `index.html` 路径 |
+| `FEA_CONSOLE_CONFIG` | 指定 `projects.json` 路径 |
+| `FEA_CONSOLE_DATA_DIR` | 桌面端选择数据目录（优先于自动探测） |
+| `ABAQUS_CMD` | 可选：Abaqus 命令路径（仅用于环境探测/显示） |
+| `JJJ_ABAQUS_CMD` | 可选：真实 ODB 云图导出使用的 Abaqus 命令路径（优先于自动探测） |
+| `ABAQUS_PROJECT_DIR` / `ABAQUS_ARCHIVE_DIR` | 可选：默认项目/归档目录提示 |
+| `FEA_BUILD_PYTHON` | `build_desktop.ps1` 的 Python 路径 |
+
+## 目录结构
+
+```text
+JJJieWQD-Cltrl/
+├─ server.py                  # 标准库 HTTP 服务、只读项目/作业 API、系统状态、预览与下载路由
+├─ export_engine.py           # 作业发现、数据能力探测、目录条目、预览与单/多选下载
+├─ analysis_charts.py         # 纯标准库超材料图表引擎（18 单作业 + 13 项目对比，SVG）
+├─ animation_engine.py        # Pillow 内存曲线动图与关键帧拼图引擎（4 单作业 + 4 项目对比）
+├─ odb_cloud_engine.py        # 真实 Abaqus ODB 云图：CAE 子进程逐帧导出、内存裁切合成 GIF/PNG
+├─ abaqus_cloud_export.py     # 由 odb_cloud_engine 交给 abaqus cae noGUI 执行的只读导出脚本
+├─ index.html                 # 单文件前端（无外链资源；深色工作台 + 背景水印）
+├─ start_console.bat          # Windows 源码启动脚本
+├─ desktop/                   # WebView2 桌面壳、图标生成与 PyInstaller 构建脚本
+├─ examples/                  # 合成演示数据与生成器（勿当作真实仿真数据）
+├─ tests/                     # unittest 冒烟测试
+├─ docs/                      # 架构、数据格式、图表/动图清单、截图
+├─ .github/                   # CI 工作流与 Issue / PR 模板
+├─ LICENSE                    # MIT
+├─ CITATION.cff               # 学术引用元数据
+└─ CHANGELOG.md               # 版本记录
+```
+
+## 数据格式与只读声明
+
+应用只读取项目目录内文件，不会改写 INP/ODB/CSV/STA，也不会远程上传。识别的典型文件：
+
+- `<job>.sta`：Abaqus 状态文件（动能 / 总能量稳定性解析）
+- `<job>.inp`：仅解析试件包围盒与截面，用于推断 H0 / 初始截面积
+- `<job>.odb`：只读识别并列入原始文件；仅当你点击“Abaqus 真实云图”条目时才由独立 CAE 子进程逐帧读取导出，主进程不加载其数组
+- `<job>_curve.csv` 或 `<job>.history.csv`：主曲线（时间、压缩位移、名义应变、顶/底板载荷、速度、`ALLIE`/`ALLKE`/`ALLPD` 等能量列）
+- `extracted/<job>/<job>_summary.json`：试件高度、初始面积、质量等
+- `extracted/<job>/<job>_layers.csv`、`*_peeq.csv`、`*_lateral_frames.json`：分层应变/泊松比、PEEQ、侧向帧
+- 作业目录中与作业同名或带常见关键词的 PNG / JPG / GIF：作为原始作业产物**直接流式预览**（不重新渲染、不改写）
+
+列名别名、单位约定与示例见 [docs/DATA_FORMATS.md](docs/DATA_FORMATS.md)。
+
+## 意见反馈
+
+- 邮箱：**2381845510@qq.com**
+- 应用侧栏底部“意见反馈”入口可直接复制邮箱或唤起邮件客户端；欢迎附上问题截图、作业名与数据文件类型。
+- GitHub 上可通过 [Issues](../../issues) 提交问题；安全相关内容请按 [SECURITY.md](SECURITY.md) 私下联系，不要公开敏感项目数据。
+
+![意见反馈](docs/screenshots/feedback.png)
+
+## 贡献与许可
+
+欢迎提交 Issue / PR！开始前请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)、[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) 与 [SECURITY.md](SECURITY.md)。
+
+- 许可证：[MIT](LICENSE)
+- 版权：Copyright (c) 2026 JJJieWQD-Cltrl contributors
+- 品牌标语：**桀桀桀出品** · 专注 · 高效 · 本地仿真
+- 引用：科研使用请参考 [CITATION.cff](CITATION.cff)

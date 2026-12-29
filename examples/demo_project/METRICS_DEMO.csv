@@ -1,0 +1,4 @@
+﻿job,peak_stress_MPa,peak_force_N,final_ea_J,SEA_J_per_g,max_ke_ie_after_3pct,nu_yx_final,nu_yz_final,mass_g,height_mm,area_mm2,note
+DEMO_FAST_3MPS,14.478,1447.8,2.07245,2.83122,0.0253,-0.52,-0.135,0.732,6.1,100.0,synthetic demo data
+DEMO_MID_0P3MPS,12.772,1277.2,1.81609,2.481,0.0253,-0.58,-0.135,0.732,6.1,100.0,synthetic demo data
+DEMO_SLOW_0P03MPS,11.858,1185.8,1.67025,2.28177,0.0253,-0.58,-0.135,0.732,6.1,100.0,synthetic demo data

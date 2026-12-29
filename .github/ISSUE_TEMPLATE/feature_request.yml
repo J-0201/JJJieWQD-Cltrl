@@ -1,0 +1,41 @@
+name: Feature request
+description: 建议新图表、动图、交互或工作流改进 / Suggest a feature
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景 / Use case
+      description: 你在什么超材料/仿真工作流中需要它？现在有什么不便？
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: 期望的功能 / Proposed solution
+      description: 例如希望新增的图表类型、坐标轴、需要的 CSV/JSON 字段或交互方式。
+    validations:
+      required: true
+  - type: textarea
+    id: data
+    attributes:
+      label: 数据来源 / Data availability
+      description: 相关数据来自 INP、STA、`*_curve.csv`、`extracted/*.json` 还是原始图片/GIF？可贴脱敏表头。
+    validations:
+      required: false
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 备选方案 / Alternatives
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 检查项 / Checklist
+      options:
+        - label: 我搜索过已有 Issue/讨论，未找到重复建议
+          required: true
+        - label: 内容中不含个人路径或未公开数据
+          required: true

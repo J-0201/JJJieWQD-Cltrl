@@ -1,0 +1,9 @@
+{
+  "job": "DEMO_FAST_3MPS",
+  "nominal_height_mm": 6.1,
+  "nominal_area_mm2": 100.0,
+  "mass_g": 0.732,
+  "density_t_mm3": 1.2e-09,
+  "loading_speed_mm_s": 3000.0,
+  "note": "Synthetic demo data for UI preview; not experimental or paper data."
+}

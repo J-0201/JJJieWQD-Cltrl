@@ -1,0 +1,4 @@
+# Runtime dependency for animated GIF / keyframe contact-sheet previews.
+# All static charts, the HTTP console and raw file export work without it;
+# animation entries report a clear message if Pillow is missing.
+Pillow>=10.0

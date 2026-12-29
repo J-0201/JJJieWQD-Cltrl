@@ -1,0 +1,72 @@
+name: Bug report
+description: 报告一个可复现的问题 / Report a reproducible bug
+title: "[Bug] "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认已移除个人项目路径、未公开论文/仿真数据和邮箱等隐私信息。
+        Thanks for reporting! Please remove personal paths, unpublished data and emails before submitting.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: 问题描述 / What happened
+      description: 期望结果与实际结果分别是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      placeholder: |
+        1. 打开导出中心
+        2. 搜索……
+        3. 点击……
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及功能 / Area
+      options:
+        - 项目管理与切换 / Projects
+        - 导出中心与搜索 / Export center
+        - 静态图表 / Static charts
+        - 动图与关键帧 / Animations
+        - 原始文件预览 / Raw preview
+        - 系统状态栏 / System status bar
+        - 桌面端 / Desktop shell
+        - 文档或其他 / Docs or other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本 / Version
+      placeholder: "0.5.0"
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 系统与 Python / OS & Python
+      placeholder: "Windows 11, Python 3.13; 浏览器/桌面端"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 截图或日志 / Screenshots or logs
+      description: 请先脱敏；不要上传 ODB 大文件或真实项目路径。
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 检查项 / Checklist
+      options:
+        - label: 我搜索过已有 Issue，未找到重复问题
+          required: true
+        - label: 我已从内容中移除个人路径、隐私与未公开数据
+          required: true

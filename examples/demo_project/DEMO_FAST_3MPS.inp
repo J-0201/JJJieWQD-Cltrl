@@ -1,0 +1,20 @@
+*Heading
+** Synthetic demo input for JJJieWQD-Cltrl UI preview only.
+** Not a solver-ready mesh - do not submit to Abaqus.
+*Part, name=SPECIMEN
+*Node
+1, 0.0, 0.0, 0.0
+2, 10.0, 0.0, 10.0
+3, 10.0, 6.1, 10.0
+4, 0.0, 6.1, 0.0
+*Element, type=C3D4
+1, 1, 2, 3, 4
+*End Part
+*Assembly, name=Assembly
+*Instance, name=SPECIMEN-1, part=SPECIMEN
+*End Instance
+*End Assembly
+*Dynamic, Explicit
+, 0.0007116667
+*Boundary
+SPECIMEN-1.2, 2, 2, -2.135

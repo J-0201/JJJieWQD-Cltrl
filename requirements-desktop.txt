@@ -1,0 +1,5 @@
+-r requirements.txt
+
+# Native Windows desktop shell (WebView2) and single-file executable build
+pywebview>=5.0
+pyinstaller>=6.0

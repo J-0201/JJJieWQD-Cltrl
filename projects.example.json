@@ -1,0 +1,13 @@
+{
+  "projects": [
+    {
+      "id": "demo_project",
+      "name": "demo_project",
+      "path": "examples/demo_project",
+      "height_mm": 6.1,
+      "height_source": "INP 几何 · DEMO_MID_0P3MPS.inp / SPECIMEN（Y 向高度）",
+      "note": "Synthetic demo project. Not real simulation or experimental data.",
+      "added_at": "2026-12-30T00:00:00"
+    }
+  ]
+}

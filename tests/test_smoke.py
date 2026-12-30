@@ -184,7 +184,7 @@ class HttpSmokeTests(unittest.TestCase):
     def test_health_and_catalog(self):
         health = self._get_json("/api/health")
         self.assertTrue(health.get("ok"))
-        self.assertEqual(health.get("version"), "0.5.1")
+        self.assertEqual(health.get("version"), "0.5.2")
         catalog = self._get_json("/api/export/catalog?project=demo_project")
         self.assertEqual(catalog["counts"]["charts"], 67)
         self.assertEqual(catalog["counts"]["animations"], 16)
@@ -207,13 +207,42 @@ class HttpSmokeTests(unittest.TestCase):
         self.assertTrue(pv.get("data_url", "").startswith("data:image/png;base64,"))
 
 
+class DetailPreviewTests(unittest.TestCase):
+    def test_builtin_detail_preview_without_legacy_curve(self):
+        import tempfile
+        import server
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            history = root / "DEMO_HIST.history.csv"
+            history.write_text(
+                "time_s,shortening_mm,nominal_strain_pct,load_top_n,load_bot_n,load_avg_n\n"
+                "0,0,0,0,0,0\n"
+                "0.1,0.5,5.0,8.0,7.8,7.9\n"
+                "0.2,1.0,10.0,12.0,11.8,11.9\n",
+                encoding="utf-8",
+            )
+            project = {"id": "tmp_preview", "name": "tmp", "path": td, "height_mm": 10.0}
+            builtin = server.detail_builtin_preview(
+                project, root, "DEMO_HIST", "", legacy_curve_has_rows=False,
+                legacy_metric_has_data=False, h0=10.0,
+            )
+            self.assertTrue(builtin.get("available"))
+            self.assertIn("force_strain", builtin.get("caps", []))
+            chart = builtin.get("chart") or {}
+            self.assertEqual(chart.get("key"), "force_strain")
+            self.assertTrue(chart.get("svg", "").startswith("<svg"))
+            self.assertAlmostEqual(builtin["metrics"]["peak_force_N"], 11.9, places=4)
+            self.assertIn("DEMO_HIST.history.csv", builtin.get("sources_note", ""))
+
+
 class DesktopHelperTests(unittest.TestCase):
     def test_safe_save_filename_and_version(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location("desktop_app", ROOT / "desktop" / "desktop_app.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        self.assertEqual(mod.APP_VERSION, "0.5.1")
+        self.assertEqual(mod.APP_VERSION, "0.5.2")
         self.assertEqual(mod._safe_save_filename(r"..\evil/name.svg"), "name.svg")
         self.assertEqual(mod._safe_save_filename(""), "JJJieWQD-Cltrl_export.bin")
         self.assertEqual(mod._safe_save_filename('a<b>c:d"e|f?g*h'), "abcdefgh")

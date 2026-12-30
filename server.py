@@ -31,9 +31,11 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 try:
     import export_engine
+    import analysis_charts as ac
     from analysis_charts import ChartUnavailable
 except Exception as _export_engine_exc:  # pragma: no cover
     export_engine = None
+    ac = None
     _EXPORT_ENGINE_IMPORT_ERROR = repr(_export_engine_exc)
     class ChartUnavailable(Exception):
         pass
@@ -1428,6 +1430,213 @@ def build_job(job_dir: Path, job: str, active: dict, metrics: dict, h0: float, d
     return result
 
 
+def _finite_preview_number(value, digits=6):
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f):
+        return None
+    return round(f, digits)
+
+
+def preview_force_rows(analysis: dict, max_points: int = 180) -> list:
+    """Down-sample force/strain series for the compact detail-modal SVG."""
+    strain = analysis.get("strain_pct") or []
+    disp = analysis.get("disp_mm") or []
+    top = analysis.get("force_top_N") or []
+    bot = analysis.get("force_bottom_N") or []
+    avg = analysis.get("force_avg_N") or []
+    height = _finite_preview_number(analysis.get("height_mm"), 6)
+    n = max(len(strain), len(disp), len(top), len(bot), len(avg))
+    if n < 2:
+        return []
+    peak_i = None
+    peak_v = None
+    for i, v in enumerate(avg or top):
+        f = _finite_preview_number(v)
+        if f is not None and (peak_v is None or f > peak_v):
+            peak_v, peak_i = f, i
+    if n <= max_points:
+        indices = list(range(n))
+    else:
+        step = max(1, math.ceil((n - 1) / (max_points - 1)))
+        idx = set(range(0, n, step))
+        idx.add(n - 1)
+        if peak_i is not None:
+            idx.add(max(0, min(n - 1, peak_i)))
+        indices = sorted(idx)
+    rows = []
+    for i in indices:
+        s = _finite_preview_number(strain[i]) if i < len(strain) else None
+        d = _finite_preview_number(disp[i]) if i < len(disp) else None
+        if s is None and d is not None and height:
+            s = d / height * 100.0
+        short = d if d is not None else ((s / 100.0 * height) if (s is not None and height) else None)
+        if short is None:
+            continue
+        t = _finite_preview_number(top[i]) if i < len(top) else None
+        b = _finite_preview_number(bot[i]) if i < len(bot) else None
+        a = _finite_preview_number(avg[i]) if i < len(avg) else None
+        if a is None:
+            vals = [v for v in (t, b) if v is not None]
+            a = sum(vals) / len(vals) if vals else None
+        if t is None:
+            t = a
+        if b is None:
+            b = t if t is not None else a
+        if t is None or b is None:
+            continue
+        rows.append({
+            "shortening_mm": round(short, 6),
+            "top_RF2_N": round(t, 4),
+            "bottom_RF2_N": round(b, 4),
+            "force_avg_N": round(a, 4) if a is not None else None,
+            "strain_pct": round(s, 5) if s is not None else None,
+        })
+    return rows
+
+
+def detail_builtin_preview(project: dict, job_dir: Path, job: str, rel_dir: str,
+                           legacy_curve_has_rows: bool, legacy_metric_has_data: bool,
+                           h0: float) -> dict:
+    """Build an in-memory preview for the job detail modal.
+
+    Reuses the export-center analysis engine (history/curve CSV, summary JSON,
+    layer/lateral/PEEQ files and STA) so the detail tabs show charts and scalar
+    metrics even when the legacy ``<job>_curve.csv`` / global metrics CSV do not
+    exist. Nothing is written to disk; only compact JSON (an SVG string plus
+    scalar metrics) is returned for the selected job.
+    """
+    info = {
+        "available": False, "has_curve": False, "chart": None, "metrics": {},
+        "row_count": 0, "source_label": "", "source_files": [], "sources_note": "",
+        "caps": [], "cap_labels": [], "cap_count": 0, "odb_exists": (job_dir / f"{job}.odb").is_file(),
+    }
+    if export_engine is None or ac is None:
+        info["error"] = "导出分析模块未加载"
+        return info
+    try:
+        ctx = export_engine.get_context(project, h0)
+    except Exception as exc:
+        info["error"] = str(exc)
+        return info
+    target_rel = str(rel_dir or "").replace("\\", "/").strip("/")
+    target = None
+    fallback = None
+    for item in ctx.get("jobs", []):
+        if item.get("job") != job:
+            continue
+        if fallback is None:
+            fallback = item
+        if str(item.get("rel") or "").strip("/") == target_rel:
+            target = item
+            break
+    if target is None:
+        target = fallback
+    if target is None:
+        try:
+            root = Path(project["path"])
+            probe = ac.probe_job(job_dir, job, h0, {}, root)
+            target = {"job": job, "dir": job_dir, "rel": target_rel, "metric": {}, "probe": probe}
+        except Exception as exc:
+            info["error"] = str(exc)
+            return info
+    probe = target.get("probe") or {}
+    sources = probe.get("sources") or {}
+    caps = sorted(k for k in (probe.get("caps") or set()) if k in ac.JOB_CHART_BY_KEY)
+    info["caps"] = caps
+    info["cap_count"] = len(caps)
+    info["cap_labels"] = [ac.JOB_CHART_BY_KEY[k]["title"] for k in caps]
+    info["has_curve"] = bool(probe.get("main_path"))
+    if info["has_curve"]:
+        info["source_label"] = Path(probe["main_path"]).name
+    src_names = []
+    for key in ("history_csv", "curve_csv", "summary_json", "layers_csv", "lateral_json", "peeq_csv", "sta_file"):
+        p = sources.get(key)
+        if p:
+            name = Path(p).name
+            if name not in src_names:
+                src_names.append(name)
+    info["source_files"] = src_names[:12]
+    if src_names:
+        info["sources_note"] = "实时解析 " + "、".join(src_names[:5]) + (" 等" if len(src_names) > 5 else "") + "（内存生成，未落盘）"
+    need_chart = not legacy_curve_has_rows
+    need_metrics = not legacy_metric_has_data
+    if not need_chart and not need_metrics:
+        info["available"] = True
+        return info
+    if not caps and not probe.get("main_path"):
+        # STA-only jobs carry caps=[sta_energy]; truly empty jobs return here.
+        return info
+    try:
+        job_path = Path(target.get("dir") or job_dir)
+        analysis = ac.load_job_analysis(job_path, job, h0, target.get("metric") or {}, ctx.get("root"), probe)
+    except Exception as exc:
+        info["error"] = str(exc)
+        return info
+    try:
+        info["row_count"] = int(analysis.get("row_count") or 0)
+        if need_chart:
+            preferred = ("force_strain", "stress_strain", "force_displacement", "energy_time",
+                         "energy_absorption", "sea_strain", "stability", "sta_energy")
+            chart = None
+            for key in preferred:
+                if key not in caps:
+                    continue
+                try:
+                    ch = ac.build_job_chart(analysis, key)
+                except Exception:
+                    continue
+                chart = {
+                    "key": key, "title": ac.JOB_CHART_BY_KEY[key]["title"],
+                    "svg": ch.get("svg") or "", "note": ch.get("note") or "",
+                    "source": ch.get("source") or "", "points": int(ch.get("points") or 0),
+                }
+                if key == "force_strain":
+                    chart["rows"] = preview_force_rows(analysis)
+                    chart["height_mm"] = _finite_preview_number(analysis.get("height_mm"), 6) or h0
+                break
+            info["chart"] = chart
+        if need_metrics:
+            raw = {
+                "peak_force_N": analysis.get("peak_force_N"),
+                "peak_force_strain_pct": analysis.get("peak_force_strain_pct"),
+                "peak_stress_MPa": analysis.get("peak_stress_MPa"),
+                "peak_stress_strain_pct": analysis.get("peak_stress_strain_pct"),
+                "force_at_10pct_N": analysis.get("force_at_10pct_N"),
+                "stress_at_10pct_MPa": analysis.get("stress_at_10pct_MPa"),
+                "final_ea_J": analysis.get("final_ea_J"),
+                "final_sea_J_g": analysis.get("final_sea_J_g"),
+                "cfe": analysis.get("cfe"),
+                "max_ke_ie_after_3pct_pct": analysis.get("max_ke_ie_after_3pct"),
+                "final_nu_yx": analysis.get("final_nu_yx"),
+                "final_nu_yz": analysis.get("final_nu_yz"),
+                "mean_nu_yx_tail": analysis.get("mean_nu_yx_tail"),
+                "final_peeq_max": analysis.get("final_peeq_max"),
+                "densification_strain_pct": analysis.get("densification_strain_pct"),
+                "max_strain_pct": analysis.get("max_strain_pct"),
+                "final_strain_pct": analysis.get("final_strain_pct"),
+                "max_balance_diff_pct": analysis.get("max_balance_diff_pct"),
+                "mass_g": analysis.get("mass_g"),
+                "area_mm2": analysis.get("area_mm2"),
+                "height_mm": analysis.get("height_mm"),
+            }
+            metrics = {}
+            for k, v in raw.items():
+                num = _finite_preview_number(v)
+                if num is not None:
+                    metrics[k] = num
+            if info["row_count"]:
+                metrics["row_count"] = info["row_count"]
+            info["metrics"] = metrics
+        info["available"] = bool(info["chart"] or info["metrics"])
+    finally:
+        # Drop the large arrays promptly; only compact preview JSON is returned.
+        analysis.clear()
+    return info
+
+
 def project_overview(project: dict) -> dict:
     root = Path(project["path"])
     h0 = parse_h0(root, project)
@@ -2145,7 +2354,7 @@ def export_preview(project: dict, job_name: str = "", rel_dir: str = "", item: s
 # ---------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "JJJieWQD-Cltrl/0.5.1"
+    server_version = "JJJieWQD-Cltrl/0.5.2"
 
     def log_message(self, fmt, *args):
         stream = sys.stderr
@@ -2365,7 +2574,7 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
         try:
             if path == "/api/health":
-                self.send_json({"ok": True, "time": now_iso(), "version": "0.5.1"})
+                self.send_json({"ok": True, "time": now_iso(), "version": "0.5.2"})
                 return
             if path == "/api/system":
                 self.send_json(system_status())
@@ -2464,6 +2673,15 @@ class Handler(BaseHTTPRequestHandler):
                 active = active_jobs(query_processes())
                 data = build_job(job_dir, job, active, metrics, h0, detail=True)
                 data["dir"] = rel_dir
+                try:
+                    data["builtin"] = detail_builtin_preview(
+                        project, job_dir, job, rel_dir,
+                        bool((data.get("curve") or {}).get("rows")),
+                        bool(data.get("metric")),
+                        h0,
+                    )
+                except Exception as exc:
+                    data["builtin"] = {"available": False, "chart": None, "metrics": {}, "error": str(exc)}
                 self.send_json(data)
                 return
             if path == "/api/tail":
@@ -2584,7 +2802,7 @@ def main():
         return 0
     url = f"http://{HOST}:{PORT}/"
     warm_caches_async()
-    print(f"JJJieWQD-Cltrl console v0.5.1: {url}")
+    print(f"JJJieWQD-Cltrl console v0.5.2: {url}")
     print(f"Project registry: {CONFIG_FILE}")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()

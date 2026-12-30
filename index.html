@@ -264,6 +264,7 @@ table.jobs tr:last-child td{border-bottom:0}
 .box h4{margin:0 0 11px;font-size:12px;color:#cfe0f7}
 .chart-wrap{background:#071120;border:1px solid var(--line);border-radius:11px;padding:6px;min-height:250px;display:flex;align-items:center;justify-content:center}
 .chart-wrap svg{width:100%;height:auto;display:block}
+.chart-sub{font-size:11px;color:var(--muted);line-height:1.55;margin:-4px 0 8px;word-break:break-word}
 .chart-empty{color:var(--muted);font-size:12px;text-align:center;padding:70px 16px;line-height:1.8}
 .kv{display:grid;grid-template-columns:150px minmax(0,1fr);gap:7px 12px;font-size:11.5px}
 .kv .k{color:var(--muted2)}.kv .v{color:#d7e5f8;word-break:break-all;font-variant-numeric:tabular-nums}
@@ -739,6 +740,7 @@ pre.log{background:#050c18;border:1px solid var(--line);border-radius:11px;paddi
         <div class="detail-grid">
           <div class="box">
             <h4 id="chartTitle">顶板 / 底板反力 — 名义压缩应变</h4>
+            <div class="chart-sub" id="chartSub"></div>
             <div class="chart-wrap" id="chartWrap"></div>
           </div>
           <div>
@@ -1244,17 +1246,50 @@ function curveSvg(rows,h0){
   </svg>`;
 }
 
+function builtinMetricHtml(m,b){
+  const specs=[
+    ['peak_force_N','峰值载荷','N',2],['peak_force_strain_pct','峰值载荷对应应变','%',2],
+    ['peak_stress_MPa','峰值名义应力','MPa',3],['peak_stress_strain_pct','峰值应力对应应变','%',2],
+    ['force_at_10pct_N','10% 应变载荷','N',2],['stress_at_10pct_MPa','10% 应变名义应力','MPa',3],
+    ['final_ea_J','末态累计吸能 EA','J',3],['final_sea_J_g','末态比吸能 SEA','J/g',3],
+    ['cfe','压溃力效率 CFE','',3],['max_ke_ie_after_3pct_pct','3% 后最大 KE/IE','%',4],
+    ['final_nu_yx','末态动态泊松比 ν_yx','',3],['final_nu_yz','末态动态泊松比 ν_yz','',3],
+    ['mean_nu_yx_tail','末段平均 ν_yx','',3],['final_peeq_max','末态最大 PEEQ','',4],
+    ['densification_strain_pct','致密化应变','%',2],['max_strain_pct','最大名义应变','%',2],
+    ['max_balance_diff_pct','顶底板最大载荷差异','%',3],['mass_g','试件质量','g',3],
+    ['area_mm2','初始截面积','mm²',3],['height_mm','初始高度','mm',3],['row_count','曲线数据点','',0]
+  ];
+  const out=[];
+  specs.forEach(([k,label,unit,dig])=>{
+    const v=m[k];if(v===null||v===undefined||!isNum(Number(v)))return;
+    const txt=k==='row_count'?Number(v).toLocaleString():Number(v).toFixed(dig);
+    out.push(`<div class="k">${esc(label)}</div><div class="v">${esc(unit?txt+' '+unit:txt)}</div>`);
+  });
+  if(b&&b.sources_note)out.push(`<div class="k">数据来源</div><div class="v">${esc(b.sources_note)}</div>`);
+  if(b&&b.cap_count){
+    const names=(b.cap_labels||[]).slice(0,8).join('、')+((b.cap_labels||[]).length>8?' 等':'');
+    out.push(`<div class="k">内置可预览图表</div><div class="v">${esc(b.cap_count+' 类'+(names?' · '+names:''))}</div>`);
+  }
+  return out.join('');
+}
+
 function renderDetail(){
   const j=state.detail;if(!j)return;
-  const m=j.metric||{},st=j.sta;
+  const m=j.metric||{},st=j.sta,b=j.builtin||{},bm=b.metrics||{};
   $('#dTitle').textContent=j.job;
   $('#dSub').innerHTML=`<span class="pill ${j.status}"><span class="pd"></span>${statusLabel(j.status)}</span>${tagHtml(jobTags(j.job))}<span>${j.active_pid?'PID '+esc(j.active_pid)+' · ':''}${esc(st.last_write||'无 STA')}</span>${j.dir?`<span style="color:var(--muted2)">${esc(j.dir)}</span>`:''}`;
   const running=j.status==='running';
+  const pickNum=(a,c)=>isNum(a)?a:(isNum(c)?c:null);
+  const kf=pickNum(m.peak_force_N,bm.peak_force_N);
+  const kps=isNum(m.peak_strain)?m.peak_strain:(isNum(bm.peak_force_strain_pct)?bm.peak_force_strain_pct/100:null);
+  const k10=pickNum(m.force_at_10pct_N,bm.force_at_10pct_N);
+  const kke=isNum(m.max_KE_IE_after_3pct)?m.max_KE_IE_after_3pct:(isNum(bm.max_ke_ie_after_3pct_pct)?bm.max_ke_ie_after_3pct_pct/100:null);
+  const ksea=pickNum(m.SEA_J_per_g,bm.final_sea_J_g);
   let kpis;
-  if(isNum(m.peak_force_N)){
+  if(isNum(kf)){
     kpis=[
-      ['峰值力',Number(m.peak_force_N).toFixed(1),'N',''],['峰值应变',pct(m.peak_strain,2),'',''],['10% 应变力',isNum(m.force_at_10pct_N)?Number(m.force_at_10pct_N).toFixed(1):'—','N',''],
-      ['3% 后 KE/IE',isNum(m.max_KE_IE_after_3pct)?pct(m.max_KE_IE_after_3pct,3):'—','','purple'],['SEA',isNum(m.SEA_J_per_g)?Number(m.SEA_J_per_g).toFixed(3):'—','J/g','green']
+      ['峰值力',Number(kf).toFixed(1),'N',''],['峰值应变',isNum(kps)?pct(kps,2):'—','',''],['10% 应变力',isNum(k10)?Number(k10).toFixed(1):'—','N',''],
+      ['3% 后 KE/IE',isNum(kke)?pct(kke,3):'—','','purple'],['SEA',isNum(ksea)?Number(ksea).toFixed(3):'—','J/g','green']
     ];
   }else{
     kpis=[
@@ -1263,8 +1298,33 @@ function renderDetail(){
     ];
   }
   $('#dKpis').innerHTML=kpis.map(([k,v,u,c])=>`<div class="kpi ${c||''}"><div class="k">${k}</div><div class="v">${v}<span class="u">${u}</span></div></div>`).join('');
-  const svg=curveSvg((j.curve&&j.curve.rows)||[],j.inp.h0_mm);
-  $('#chartWrap').innerHTML=svg||'<div class="chart-empty">暂无已提取曲线<br><span style="font-size:11px">作业完成并运行 extract_results.py 后会生成 _curve.csv</span></div>';
+  const legacySvg=curveSvg((j.curve&&j.curve.rows)||[],j.inp.h0_mm);
+  const bc=b.chart||null;
+  if(legacySvg){
+    $('#chartTitle').textContent='顶板 / 底板反力 — 名义压缩应变';
+    $('#chartSub').textContent=`来源：${j.job}_curve.csv · 本地已提取曲线`;
+    $('#chartWrap').innerHTML=legacySvg;
+  }else if(bc&&bc.svg){
+    const bRows=(bc.key==='force_strain'&&Array.isArray(bc.rows)&&bc.rows.length>=2)?bc.rows:null;
+    const bSvg=bRows?curveSvg(bRows,bc.height_mm||j.inp.h0_mm):'';
+    const sub=`内置实时解析：${b.source_label||'项目文件'}${b.cap_count?` · 可预览 ${b.cap_count} 类`:''} · 内存生成，不落盘`;
+    if(bSvg){
+      $('#chartTitle').textContent='顶板 / 底板反力 — 名义压缩应变';
+      $('#chartSub').textContent=sub;
+      $('#chartWrap').innerHTML=bSvg;
+    }else{
+      $('#chartTitle').textContent=bc.title||'载荷—名义应变';
+      $('#chartSub').textContent=sub;
+      $('#chartWrap').innerHTML=bc.svg;
+    }
+  }else{
+    $('#chartTitle').textContent='顶板 / 底板反力 — 名义压缩应变';
+    $('#chartSub').textContent=b.sources_note||'';
+    const hint=b.odb_exists
+      ?'该作业暂无已提取曲线数据；可点击右上角「导出此作业」预览真实 Abaqus 云图或其它可用项。'
+      :'该作业暂无可绘制的曲线数据；应用会自动识别 *_history.csv、*_curve.csv、summary.json、STA 等文件，也可点击右上角「导出此作业」查看可用预览项。';
+    $('#chartWrap').innerHTML=`<div class="chart-empty">暂无内置曲线可预览<br><span style="font-size:11px">${esc(hint)}</span></div>`;
+  }
   $('#solveKv').innerHTML=kvHtml({
     increment:st.increment,step_time_s:st.step_time_s,time_fraction:j.time_fraction,strain_now:j.strain_now,wall_time:fmtWall(st.wall_seconds),
     eta_seconds:j.eta_seconds,dt_s:st.dt_s,critical_element:st.critical_element,kinetic_energy:st.kinetic_energy,total_energy:st.total_energy,
@@ -1274,19 +1334,28 @@ function renderDetail(){
     h0_mm:j.inp.h0_mm,target_displacement_mm:j.inp.target_displacement_mm,target_strain:j.inp.target_strain,
     total_time_s:j.inp.total_time_s,amp:j.inp.smooth_step?'Smooth Step':'线性 / 其他',current_strain:j.strain_now
   },{h0_mm:'初始高度 H0 / mm',target_displacement_mm:'目标压缩位移 / mm',target_strain:'目标名义应变',total_time_s:'分析总时间 / s',amp:'加载幅值',current_strain:'当前名义应变'});
-  $('#metricKv').innerHTML=Object.keys(m).length?kvHtml(m,{
-    peak_force_N:'峰值力 / N',peak_strain:'峰值应变',force_at_10pct_N:'10% 应变力 / N',final_top_force_N:'末顶板力 / N',
-    final_bottom_RF2_N:'末底板反力 / N',final_force_imbalance_N:'上下不平衡 / N',max_KE_J:'最大动能 / J',
-    max_KE_IE_all:'全程最大 KE/IE',max_KE_IE_after_3pct:'3% 后最大 KE/IE',EA_to_10pct_J:'0–10% 吸能 / J',
-    mass_g:'质量 / g',SEA_J_per_g:'SEA / (J/g)',final_KE_J:'末动能 / J',final_IE_J:'末内能 / J',final_AE_J:'末人工能 / J',
-    final_KE_IE:'末 KE/IE',final_x_span_mm:'末 x 跨度 / mm',final_y_span_mm:'末 y 跨度 / mm',final_z_span_mm:'末 z 跨度 / mm',
-    frames:'输出帧数',final_time_s:'总时间 / s',final_strain:'末应变',_source_csv:'来源 CSV'
-  }):'<div class="note-box">暂无汇总指标 CSV。完成求解并运行后处理汇总脚本后会显示在这里；当前仍可在“反力曲线”和“日志”页查看求解进度。</div>';
+  if(Object.keys(m).length){
+    $('#metricKv').innerHTML=kvHtml(m,{
+      peak_force_N:'峰值力 / N',peak_strain:'峰值应变',force_at_10pct_N:'10% 应变力 / N',final_top_force_N:'末顶板力 / N',
+      final_bottom_RF2_N:'末底板反力 / N',final_force_imbalance_N:'上下不平衡 / N',max_KE_J:'最大动能 / J',
+      max_KE_IE_all:'全程最大 KE/IE',max_KE_IE_after_3pct:'3% 后最大 KE/IE',EA_to_10pct_J:'0–10% 吸能 / J',
+      mass_g:'质量 / g',SEA_J_per_g:'SEA / (J/g)',final_KE_J:'末动能 / J',final_IE_J:'末内能 / J',final_AE_J:'末人工能 / J',
+      final_KE_IE:'末 KE/IE',final_x_span_mm:'末 x 跨度 / mm',final_y_span_mm:'末 y 跨度 / mm',final_z_span_mm:'末 z 跨度 / mm',
+      frames:'输出帧数',final_time_s:'总时间 / s',final_strain:'末应变',_source_csv:'来源 CSV'
+    });
+  }else if(Object.keys(bm).length){
+    $('#metricKv').innerHTML=builtinMetricHtml(bm,b);
+  }else{
+    $('#metricKv').innerHTML='<div class="note-box">暂无已提取汇总指标。应用会自动解析作业目录下的 *_history.csv、*_curve.csv、summary.json、分层/侧向/PEEQ 数据及 STA；当前未发现可计算数据。可点击右上角「导出此作业」查看导出中心识别到的预览项。</div>';
+  }
+  const hasCurveData=!!j.has_curve||!!b.has_curve;
   $('#modelKv').innerHTML=kvHtml({
-    has_inp:j.inp.exists?'是':'否',has_odb:j.has_odb?'是':'否',has_curve:j.has_curve?'是':'否',has_gif:j.has_gif?'是':'否',has_png:j.has_png?'是':'否',
+    has_inp:j.inp.exists?'是':'否',has_odb:j.has_odb?'是':'否',has_curve:hasCurveData?'是':'否',has_gif:j.has_gif?'是':'否',has_png:j.has_png?'是':'否',
+    builtin_sources:b.sources_note||'—',
+    builtin_charts:b.cap_count?`${b.cap_count} 类`:'—',
     h0_mm:j.inp.h0_mm,target_displacement_mm:j.inp.target_displacement_mm,target_strain:j.inp.target_strain,total_time_s:j.inp.total_time_s,smooth_step:j.inp.smooth_step?'是':'否',
     dir:j.dir||'(项目根目录)'
-  },{has_inp:'INP 存在',has_odb:'ODB 存在',has_curve:'曲线 CSV',has_gif:'GIF 动画',has_png:'关键帧 PNG',h0_mm:'初始高度 / mm',target_displacement_mm:'目标位移 / mm',target_strain:'目标名义应变',total_time_s:'分析总时间 / s',smooth_step:'Smooth Step',dir:'作业子目录'});
+  },{has_inp:'INP 存在',has_odb:'ODB 存在',has_curve:'曲线数据（CSV / 内建）',has_gif:'GIF 动画',has_png:'关键帧 PNG',builtin_sources:'内建解析来源',builtin_charts:'内置可预览图表',h0_mm:'初始高度 / mm',target_displacement_mm:'目标位移 / mm',target_strain:'目标名义应变',total_time_s:'分析总时间 / s',smooth_step:'Smooth Step',dir:'作业子目录'});
   const logRank=a=>{const n=a.name.toLowerCase();if(n.endsWith('.sta'))return 0;if(n.endsWith('.log'))return 1;if(n.endsWith('.msg'))return 2;if(n.endsWith('.dat'))return 3;if(n.endsWith('.txt'))return 4;if(n.endsWith('.csv'))return 8;return 6};
   const logs=(j.artifacts||[]).filter(a=>a.log_like).sort((a,b)=>logRank(a)-logRank(b)||a.name.localeCompare(b.name));
   const oldLog=$('#logSelect').value;

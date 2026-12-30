@@ -4,6 +4,20 @@ All notable changes to JJJieWQD-Cltrl are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.2] - 2026-12-30
+
+### Added
+
+- **作业详情内置预览**：「反力曲线」与「指标与模型」标签页直接复用导出中心的分析引擎，实时解析作业目录中的 `*_history.csv`、`*_curve.csv`、`summary.json`、分层/侧向/PEEQ 数据与 `.sta`，无需先运行外部 `extract_results.py` 或存在全局指标 CSV。
+  - 反力曲线：优先显示 `force_strain` 内置 SVG 图表（顶板/底板/平均载荷—名义应变），无曲线数据但有 STA 时自动显示「STA 动能/总能量—时间」图；完全无数据时给出明确提示并引导使用「导出此作业」。
+  - 指标与模型：自动计算峰值载荷/峰值名义应力/对应应变、末态 EA、SEA、3% 后最大 KE/IE、动态泊松比、最大 PEEQ、致密化应变等标量指标，并显示解析来源与可预览图表数量。
+  - 顶部 KPI 卡片同步使用内置解析结果（峰值力、峰值应变、10% 应变力、3% 后 KE/IE、SEA）。
+- 程序化测试新增无旧版 `_curve.csv` 时的内置详情预览用例。
+
+### Changed
+
+- 详情接口 `/api/job` 新增紧凑的 `builtin` 字段（仅返回单作业的 SVG 字符串与标量指标，大数组在用完后立即释放，不落盘、不缓存大内存）；版本升至 `0.5.2`。
+
 ## [0.5.1] - 2026-12-30
 
 ### Fixed

@@ -4,7 +4,7 @@
 
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Web-3a7bd5)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-0.5.1-ff9f43)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.5.2-ff9f43)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-36d399)](LICENSE)
 
 **JJJieWQD-Cltrl** 面向 Abaqus 显式动力学 / 超材料（负泊松比、蜂窝、点阵、吸能结构）课题组：只读扫描本地项目目录，自动识别作业、STA、INP、ODB 与提取数据；在应用内**实时计算并预览 18 类单作业图表、13 类项目对比图表、4 类单作业曲线动图/拼图、4 类项目对比曲线动图/拼图，以及直接从真实 ODB 无界面导出的 Abaqus 云图动图与关键帧拼图**，觉得有用再逐文件下载，绝不把预览产物写进项目目录或磁盘缓存。
@@ -32,6 +32,7 @@
 - **本机 Abaqus 只读监控**：读取 `.sta` / `.msg` / `.log` / 日志，展示运行中作业、增量步、应变与异常；**不自动终止、不删除作业**。
 - **底部资源状态栏**：实时采样本机 CPU、内存、GPU、显存、温度、磁盘剩余空间（Windows 下优先读取性能计数器 / nvidia-smi，失败时优雅降级）。
 - **查找式导出中心**：默认按“单作业图表 / 项目对比 / 曲线动图与关键帧 / Abaqus 真实云图 / 派生数据表 / 报告与汇总 / 原始文件”折叠；按关键词、图表类型、作业/项目、范围检索；**逐文件勾选**，单选直接下载、多选只打包所选文件为 ZIP。
+- **作业详情内置预览**：点击作业打开详情后，「反力曲线」直接由内置分析引擎实时解析历史/曲线 CSV、summary、STA 等生成 SVG 预览（无曲线但有 STA 时显示 STA 能量时程），「指标与模型」自动计算峰值载荷/应力、EA/SEA、KE/IE、动态泊松比、PEEQ 等并注明数据来源；均为内存生成，不落盘。
 - **先预览、后下载（自选保存位置）**：点击条目即生成预览（SVG 图表、曲线 GIF 动图、真实云图 GIF、PNG 拼图或流式原始媒体），下载按钮只在用户确认后触发；点击下载先弹出系统原生“另存为”对话框，默认定位到当前用户的“下载”文件夹并预填文件名，保存成功后提示实际路径与大小。
 - **超材料专属分析**：名义应力—应变、载荷—应变、能量分量、EA、SEA、吸能效率 η、KE/IE 稳定性、动态泊松比 ν_yx / ν_yz、分层泊松比、层应变热图、PEEQ、CFE、Pareto 权衡图等。
 - **Abaqus 真实云图动图（核心特性）**：对项目目录中存在 `.odb` 的作业，应用按需以 `abaqus cae noGUI` 只读逐帧导出原生 viewport 云图，提供 **S, Mises / U, U1 / U, U2 / U, Magnitude / PEEQ 动图**与 **S, Mises / U, U1 关键帧拼图**。保留 Abaqus 原生图例与坐标三轴、默认变形显示；仅在预览或下载时启动单个 CAE 子进程，用完即杀并清理临时帧，应用主进程从不加载 ODB 数组。演示项目不含 ODB，不会出现该分类。

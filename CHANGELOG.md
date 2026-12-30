@@ -4,6 +4,19 @@ All notable changes to JJJieWQD-Cltrl are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.3] - 2026-12-30
+
+### Fixed
+
+- **速度边界不再被误判为位移目标**：解析 INP 的 `*BOUNDARY, TYPE=VELOCITY` 时，按 `*AMPLITUDE`（支持 TABULAR 与 `DEFINITION=SMOOTH STEP`，含部分区间积分与末点保持）对速度积分得到真实目标位移；普通位移边界逻辑保持不变。修复了 1.5–5 m/s 速度加载算例在作业卡片上显示「目标 7500% / 25000%」的问题。
+- **按作业自身高度换算名义应变**：目标应变与实时应变优先使用作业目录内 `cell_summary.json`、作业 JSON / 网格 npz 的实际 Y 向高度或 `live.json` 反推高度，缺失时才回退到项目 H0，避免 125 单胞 5×5×5 阵列被按单胞 20 mm 计算。
+- 内存约束：网格 npz 高度采用流式读取（不加载完整坐标数组），高度提示缓存设上限，解析不额外落盘。
+
+### Changed
+
+- 桌面端启动后调用 `skin_native_titlebar`，在 Windows 11 为原生标题栏启用深色模式并设置标题栏/文字/边框颜色，消除白色标题栏与深色界面的割裂；版本升至 `0.5.3`。
+- 冒烟测试新增速度边界幅值积分、普通位移边界回归用例，全部 11 项通过。
+
 ## [0.5.2] - 2026-12-30
 
 ### Added

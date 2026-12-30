@@ -6,6 +6,7 @@ It never kills solver jobs, deletes simulation files, or submits new Abaqus runs
 """
 from __future__ import annotations
 
+import array as _array_mod
 import csv
 import ctypes
 import hashlib
@@ -86,8 +87,10 @@ CONFIG_LOCK = threading.RLock()
 _STAT_CACHE_LOCK = threading.RLock()
 _STA_PARSE_CACHE = OrderedDict()   # path -> ((mtime_ns, size), dict)
 _INP_PARSE_CACHE = OrderedDict()   # (path, h0) -> ((mtime_ns, size), dict)
+_HEIGHT_HINT_CACHE = OrderedDict() # (mesh path, mtime_ns, size) -> height_mm | None
 _STA_PARSE_CACHE_MAX = 512
 _INP_PARSE_CACHE_MAX = 256
+_HEIGHT_HINT_CACHE_MAX = 128
 
 # Sidebar project-summary cache (jobs/error/running counts).  Served stale
 # while a single background refresh runs, so switching projects never waits
@@ -1000,26 +1003,182 @@ _INP_FAST_TAIL_BYTES = 262_144
 _INP_FULL_TAIL_BYTES = 1_800_000
 
 
+def _amplitude_value(pairs, t: float) -> float:
+    """Piecewise-linear amplitude lookup (also exact mean for SMOOTH STEP)."""
+    if not pairs:
+        return 1.0
+    if t <= pairs[0][0]:
+        return pairs[0][1]
+    if t >= pairs[-1][0]:
+        return pairs[-1][1]
+    for (t0, a0), (t1, a1) in zip(pairs, pairs[1:]):
+        if t0 <= t <= t1:
+            if t1 <= t0:
+                return a1
+            f = (t - t0) / (t1 - t0)
+            return a0 + (a1 - a0) * f
+    return pairs[-1][1]
+
+
+def _amplitude_area(pairs, step_time_s: float, smooth: bool = False) -> float:
+    """Integral of an Abaqus amplitude curve over [0, step_time_s].
+
+    TABULAR amplitudes interpolate linearly; DEFINITION=SMOOTH STEP uses the
+    cubic Hermite (3x^2 - 2x^3) segment.  Its full-segment integral equals the
+    trapezoid, but partial segments (for live strain inference) differ.  Beyond
+    the last table point Abaqus holds the final amplitude value.
+    """
+    if step_time_s <= 0:
+        return 0.0
+    if not pairs:
+        return step_time_s
+    ordered = sorted((float(t), float(a)) for t, a in pairs)
+    area = 0.0
+    first_t, first_a = ordered[0]
+    if first_t > 0:
+        area += first_a * min(step_time_s, first_t)
+    for (t0, a0), (t1, a1) in zip(ordered, ordered[1:]):
+        if t1 <= t0 or t1 <= 0 or t0 >= step_time_s:
+            continue
+        s = max(0.0, t0)
+        e = min(step_time_s, t1)
+        if e <= s:
+            continue
+        dt = t1 - t0
+        x1 = (s - t0) / dt
+        x2 = (e - t0) / dt
+        if smooth:
+            # Antiderivative of a0 + (a1-a0)*(3x^2-2x^3) is
+            # a0*x + (a1-a0)*(x^3 - 0.5*x^4), scaled by dt.
+            f1 = a0 * x1 + (a1 - a0) * (x1 ** 3 - 0.5 * x1 ** 4)
+            f2 = a0 * x2 + (a1 - a0) * (x2 ** 3 - 0.5 * x2 ** 4)
+            area += (f2 - f1) * dt
+        else:
+            a_s = a0 + (a1 - a0) * x1
+            a_e = a0 + (a1 - a0) * x2
+            area += 0.5 * (a_s + a_e) * (e - s)
+    last_t, last_a = ordered[-1]
+    if step_time_s > max(0.0, last_t):
+        area += last_a * (step_time_s - max(0.0, last_t))
+    return area
+
+
 def _scan_inp_tail(text: str):
+    """Extract step time, smooth-step flag, and compression target from the INP.
+
+    A ``*BOUNDARY, TYPE=VELOCITY`` card stores a velocity (mm/s), not a
+    displacement.  Treating it as a displacement was the source of absurd
+    targets such as 7500 % / 25000 %.  Here velocity boundaries are integrated
+    over the dynamic step time with their amplitude curve; ordinary
+    displacement boundaries keep working exactly as before.
+    """
     upper = text.upper()
     smooth_step = "SMOOTH STEP" in upper or "SMOOTH_COMPRESSION" in upper
     total_time_s = None
-    for m in reversed(list(re.finditer(r"(?im)^\s*\*Dynamic[^\n]*\n([^\n*]*)", text))):
-        nums = re.findall(NUM, m.group(1))
-        if nums:
-            total_time_s = float(nums[-1])
-            break
+    current_step_time = None
     displacements = []
+    velocity_boundaries = []   # (velocity_mm_s, amplitude_name, step_time_s)
+    amplitudes = {}            # NAME -> ([(time, amplitude), ...], smooth_bool)
+    block = None               # "amplitude" | "boundary" | "dynamic" | None
+    velocity_boundary = False
+    boundary_amp_name = ""
+    amp_name = ""
+    amp_pairs = []
+    amp_smooth = False
+
+    def flush_amplitude():
+        if amp_name:
+            amplitudes[amp_name.upper()] = (sorted(amp_pairs), amp_smooth)
+
     for raw_line in text.splitlines():
         line = raw_line.strip()
-        if not line or line.startswith("*"):
+        if not line or line.startswith("**"):
             continue
-        parts = [p.strip() for p in line.split(",")]
-        if len(parts) >= 4 and parts[1] == "2" and parts[2] == "2":
-            val = to_float(parts[3])
-            if val is not None:
-                displacements.append(abs(val))
-    return total_time_s, smooth_step, displacements
+        if line.startswith("*"):
+            if block == "amplitude":
+                flush_amplitude()
+            amp_pairs = []
+            amp_name = ""
+            amp_smooth = False
+            header = line[1:].strip()
+            kw = header.split(",", 1)[0].strip().upper()
+            param_text = header[len(kw):]
+            params = {}
+            for bit in param_text.split(","):
+                if "=" in bit:
+                    k, v = bit.split("=", 1)
+                    params[k.strip().upper()] = v.strip().strip('"').strip("'")
+            if kw == "AMPLITUDE":
+                block = "amplitude"
+                amp_name = params.get("NAME", "")
+                amp_smooth = params.get("DEFINITION", "").strip().upper() == "SMOOTH STEP"
+            elif kw == "BOUNDARY":
+                block = "boundary"
+                velocity_boundary = params.get("TYPE", "").strip().upper() == "VELOCITY"
+                boundary_amp_name = params.get("AMPLITUDE", "")
+            elif kw == "DYNAMIC":
+                block = "dynamic"
+                current_step_time = None
+            elif kw == "STEP":
+                block = None
+                current_step_time = None
+            else:
+                block = None
+            continue
+        if block == "amplitude":
+            vals = [to_float(p) for p in line.split(",") if p.strip() != ""]
+            if len(vals) >= 2:
+                for i in range(0, len(vals) - 1, 2):
+                    t, a = vals[i], vals[i + 1]
+                    if t is not None and a is not None:
+                        amp_pairs.append((t, a))
+        elif block == "dynamic":
+            nums = re.findall(NUM, line)
+            if nums:
+                current_step_time = float(nums[-1])
+                total_time_s = current_step_time
+        elif block == "boundary":
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) >= 4 and parts[1] == "2" and parts[2] == "2":
+                val = to_float(parts[3])
+                if val is not None:
+                    if velocity_boundary:
+                        used_amp = parts[4] if len(parts) >= 5 and parts[4] else boundary_amp_name
+                        velocity_boundaries.append((abs(val), used_amp, current_step_time))
+                    else:
+                        displacements.append(abs(val))
+    if block == "amplitude":
+        flush_amplitude()
+
+    targets = list(displacements)
+    velocity_meta = {"velocity_mm_s": 0.0, "amplitude_pairs": [], "amplitude_smooth": False}
+    best_target = -1.0
+    for velocity, used_amp, step_t in velocity_boundaries:
+        t_end = step_t if step_t is not None else total_time_s
+        if t_end is None or t_end <= 0:
+            continue
+        amp_key = (used_amp or "").strip().strip('"').strip("'").upper()
+        entry = amplitudes.get(amp_key)
+        pairs, is_smooth = entry if entry else ([], False)
+        if pairs:
+            area = _amplitude_area(pairs, t_end, is_smooth)
+        elif amp_key:
+            # Named amplitude whose table lies outside the scanned tail:
+            # assume a linear ramp rather than a jump.
+            area = 0.5 * t_end
+            pairs, is_smooth = [(0.0, 0.0), (t_end, 1.0)], False
+        else:
+            area = t_end
+        target = velocity * area
+        targets.append(target)
+        if target > best_target:
+            best_target = target
+            velocity_meta = {
+                "velocity_mm_s": velocity,
+                "amplitude_pairs": [[float(t), float(a)] for t, a in pairs[:128]],
+                "amplitude_smooth": bool(is_smooth),
+            }
+    return total_time_s, smooth_step, targets, velocity_meta
 
 
 def parse_inp(job_dir: Path, job: str, h0: float) -> dict:
@@ -1048,20 +1207,26 @@ def parse_inp(job_dir: Path, job: str, h0: float) -> dict:
     # 256 KB tail first (typically <10 ms) and only fall back to the old 1.8 MB
     # tail when a keyword might be earlier in the file.
     text = read_tail(path, _INP_FAST_TAIL_BYTES)
-    total_time_s, smooth_step, displacements = _scan_inp_tail(text)
+    total_time_s, smooth_step, displacements, velocity_meta = _scan_inp_tail(text)
     if not smooth_step and sig[1] > _INP_FAST_TAIL_BYTES:
         feature_text = read_tail(path, _INP_FULL_TAIL_BYTES).upper()
         smooth_step = "SMOOTH STEP" in feature_text or "SMOOTH_COMPRESSION" in feature_text
     if (total_time_s is None or not displacements) and sig[1] > _INP_FAST_TAIL_BYTES:
         full_text = read_tail(path, _INP_FULL_TAIL_BYTES)
         if len(full_text) > len(text):
-            total_time_s, smooth_full, displacements = _scan_inp_tail(full_text)
+            total_time_s, smooth_full, displacements, velocity_meta = _scan_inp_tail(full_text)
             smooth_step = smooth_step or smooth_full
     info["smooth_step"] = smooth_step
     info["total_time_s"] = total_time_s
+    if velocity_meta.get("velocity_mm_s"):
+        info["velocity_mm_s"] = velocity_meta["velocity_mm_s"]
+        info["amplitude_pairs"] = velocity_meta.get("amplitude_pairs") or []
+        info["amplitude_smooth"] = bool(velocity_meta.get("amplitude_smooth"))
     if displacements:
-        info["target_displacement_mm"] = max(displacements)
-        info["target_strain"] = info["target_displacement_mm"] / h0 if h0 else TARGET_STRAIN_DEFAULT
+        target_mm = max(displacements)
+        if target_mm > 1e-12:
+            info["target_displacement_mm"] = target_mm
+            info["target_strain"] = target_mm / h0 if h0 else TARGET_STRAIN_DEFAULT
     if info["total_time_s"] is None:
         speed = job.lower()
         v_mm_s = 30.0
@@ -1388,17 +1553,174 @@ def read_curve(job_dir: Path, job: str) -> dict:
         return {"exists": False, "error": str(exc), "columns": [], "rows": []}
 
 
+def _velocity_displacement_at(t_s: float, inp: dict):
+    try:
+        v = float(inp.get("velocity_mm_s") or 0.0)
+        t = float(t_s)
+    except (TypeError, ValueError):
+        return None
+    if v <= 0 or t < 0:
+        return None
+    pairs = inp.get("amplitude_pairs") or []
+    norm = []
+    for pair in pairs:
+        if isinstance(pair, (list, tuple)) and len(pair) >= 2:
+            pt, pa = to_float(pair[0]), to_float(pair[1])
+            if pt is not None and pa is not None:
+                norm.append((pt, pa))
+    return v * _amplitude_area(norm, t, bool(inp.get("amplitude_smooth")))
+
+
+def _npz_coord_y_span(npz_path: Path):
+    """Streaming Y-extent of ``coords.npy`` inside a mesh NPZ (no NumPy, low RAM)."""
+    try:
+        st = npz_path.stat()
+    except OSError:
+        return None
+    cache_key = (str(npz_path), st.st_mtime_ns, st.st_size)
+    with _STAT_CACHE_LOCK:
+        if cache_key in _HEIGHT_HINT_CACHE:
+            _HEIGHT_HINT_CACHE.move_to_end(cache_key)
+            return _HEIGHT_HINT_CACHE[cache_key]
+    height = None
+    try:
+        with zipfile.ZipFile(npz_path) as zf:
+            names = zf.namelist()
+            target = "coords.npy" if "coords.npy" in names else next(
+                (n for n in names if n.endswith("coords.npy")), None
+            )
+            if target:
+                with zf.open(target) as fh:
+                    magic = fh.read(6)
+                    if magic == b"\x93NUMPY":
+                        version = fh.read(2)
+                        if version and version[0] == 1:
+                            hlen = int.from_bytes(fh.read(2), "little")
+                        else:
+                            hlen = int.from_bytes(fh.read(4), "little")
+                        header = fh.read(hlen).decode("latin1", errors="ignore")
+                        dm = re.search(r"'descr'\s*:\s*'([^']+)'", header)
+                        sm = re.search(r"'shape'\s*:\s*\(([^)]*)\)", header)
+                        if dm and sm:
+                            descr = dm.group(1)
+                            itemsize = 8 if descr.endswith("8") else (4 if descr.endswith("4") else 0)
+                            big_endian = descr.startswith(">")
+                            shape = [int(x.strip()) for x in sm.group(1).split(",") if x.strip()]
+                            if itemsize and len(shape) >= 2 and shape[0] > 0 and shape[1] >= 2:
+                                nrows, ncols = shape[0], shape[1]
+                                typecode = "d" if itemsize == 8 else "f"
+                                swap = big_endian != (sys.byteorder == "big")
+                                min_y, max_y = float("inf"), float("-inf")
+                                remaining = nrows
+                                while remaining > 0:
+                                    rows = min(131072, remaining)
+                                    raw = fh.read(rows * ncols * itemsize)
+                                    if len(raw) < ncols * itemsize:
+                                        break
+                                    used = len(raw) // (ncols * itemsize)
+                                    buf = _array_mod.array(typecode)
+                                    buf.frombytes(raw[: used * ncols * itemsize])
+                                    if swap:
+                                        buf.byteswap()
+                                    ys = buf[1::ncols]
+                                    if ys:
+                                        lo, hi = min(ys), max(ys)
+                                        if lo < min_y:
+                                            min_y = lo
+                                        if hi > max_y:
+                                            max_y = hi
+                                    remaining -= used
+                                    if used < rows:
+                                        break
+                                if math.isfinite(min_y) and math.isfinite(max_y) and max_y - min_y > 1e-6:
+                                    height = round(max_y - min_y, 6)
+    except Exception:
+        height = None
+    with _STAT_CACHE_LOCK:
+        _HEIGHT_HINT_CACHE[cache_key] = height
+        _HEIGHT_HINT_CACHE.move_to_end(cache_key)
+        while len(_HEIGHT_HINT_CACHE) > _HEIGHT_HINT_CACHE_MAX:
+            _HEIGHT_HINT_CACHE.popitem(last=False)
+    return height
+
+
+def _job_height_hint(job_dir: Path, job: str, inp: dict, fallback_h0: float):
+    """Resolve the specimen nominal height for this job (mm), plus source label.
+
+    Project-level H0 is often a single-cell height while nested array jobs are
+    much taller.  Using the job's own mesh/summary keeps target strain honest
+    (e.g. 5 mm stroke on a 100 mm array is 5 %, not 25 %).
+    """
+    summary = job_dir / "cell_summary.json"
+    if summary.is_file():
+        try:
+            if summary.stat().st_size <= 2_000_000:
+                d = json.loads(summary.read_text(encoding="utf-8", errors="replace"))
+                h = to_float(d.get("nominal_height_mm") or d.get("height_mm"))
+                if h and h > 1e-6:
+                    return float(h), "cell_summary"
+        except Exception:
+            pass
+    cfg = job_dir / f"{job}.json"
+    if cfg.is_file():
+        try:
+            if cfg.stat().st_size <= 2_000_000:
+                d = json.loads(cfg.read_text(encoding="utf-8", errors="replace"))
+                if isinstance(d, dict):
+                    h = to_float(d.get("height_mm") or d.get("nominal_height_mm") or d.get("model_height_mm"))
+                    if h and h > 1e-6:
+                        return float(h), "job_config"
+                    mesh = d.get("mesh")
+                    if isinstance(mesh, str) and mesh.strip().lower().endswith(".npz"):
+                        mesh_path = Path(mesh)
+                        if not mesh_path.is_absolute():
+                            mesh_path = job_dir / mesh_path
+                        if mesh_path.is_file():
+                            mh = _npz_coord_y_span(mesh_path)
+                            if mh and mh > 1e-6:
+                                return float(mh), "mesh_config"
+        except Exception:
+            pass
+    live = job_dir / f"{job}.live.json"
+    if live.is_file() and inp.get("velocity_mm_s"):
+        try:
+            if live.stat().st_size <= 2_000_000:
+                d = json.loads(live.read_text(encoding="utf-8", errors="replace"))
+                t = to_float(d.get("time_s"))
+                pct = to_float(d.get("compression_pct"))
+                if t and pct and t > 0 and pct > 0:
+                    u = _velocity_displacement_at(t, inp)
+                    if u and u > 1e-9:
+                        h = u / (pct / 100.0)
+                        if 0.05 < h < 100_000:
+                            return round(h, 3), "live_infer"
+        except Exception:
+            pass
+    return float(fallback_h0 or 0.0), "project"
+
+
 def build_job(job_dir: Path, job: str, active: dict, metrics: dict, h0: float, detail: bool = False) -> dict:
     sta = parse_sta(job_dir, job)
-    inp = parse_inp(job_dir, job, h0)
+    inp = dict(parse_inp(job_dir, job, h0))
     metric = metrics.get(job, {})
     is_active = job in active
+
+    effective_h0, h0_source = _job_height_hint(job_dir, job, inp, h0)
+    if effective_h0 and effective_h0 > 1e-6:
+        inp["h0_mm"] = effective_h0
+        inp["h0_source"] = h0_source
+        if inp.get("target_displacement_mm"):
+            inp["target_strain"] = inp["target_displacement_mm"] / effective_h0
 
     time_fraction = strain_now = eta_seconds = None
     if sta["step_time_s"] is not None and inp["total_time_s"]:
         time_fraction = max(0.0, min(1.0, sta["step_time_s"] / inp["total_time_s"]))
-        amp = smooth_step(time_fraction) if inp["smooth_step"] else time_fraction
-        strain_now = inp["target_strain"] * amp
+        live_disp = _velocity_displacement_at(sta["step_time_s"], inp)
+        if live_disp is not None and effective_h0 and effective_h0 > 1e-6:
+            strain_now = live_disp / effective_h0
+        else:
+            amp = smooth_step(time_fraction) if inp["smooth_step"] else time_fraction
+            strain_now = inp["target_strain"] * amp
         if not sta["success"] and sta["wall_seconds"] and sta["step_time_s"] > 0:
             rate = sta["step_time_s"] / sta["wall_seconds"]
             if rate > 0:
@@ -2354,7 +2676,7 @@ def export_preview(project: dict, job_name: str = "", rel_dir: str = "", item: s
 # ---------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "JJJieWQD-Cltrl/0.5.2"
+    server_version = "JJJieWQD-Cltrl/0.5.3"
 
     def log_message(self, fmt, *args):
         stream = sys.stderr
@@ -2574,7 +2896,7 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
         try:
             if path == "/api/health":
-                self.send_json({"ok": True, "time": now_iso(), "version": "0.5.2"})
+                self.send_json({"ok": True, "time": now_iso(), "version": "0.5.3"})
                 return
             if path == "/api/system":
                 self.send_json(system_status())
@@ -2802,7 +3124,7 @@ def main():
         return 0
     url = f"http://{HOST}:{PORT}/"
     warm_caches_async()
-    print(f"JJJieWQD-Cltrl console v0.5.2: {url}")
+    print(f"JJJieWQD-Cltrl console v0.5.3: {url}")
     print(f"Project registry: {CONFIG_FILE}")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()

@@ -4,7 +4,7 @@
 
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Web-3a7bd5)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-0.5.2-ff9f43)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.5.3-ff9f43)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-36d399)](LICENSE)
 
 **JJJieWQD-Cltrl** 面向 Abaqus 显式动力学 / 超材料（负泊松比、蜂窝、点阵、吸能结构）课题组：只读扫描本地项目目录，自动识别作业、STA、INP、ODB 与提取数据；在应用内**实时计算并预览 18 类单作业图表、13 类项目对比图表、4 类单作业曲线动图/拼图、4 类项目对比曲线动图/拼图，以及直接从真实 ODB 无界面导出的 Abaqus 云图动图与关键帧拼图**，觉得有用再逐文件下载，绝不把预览产物写进项目目录或磁盘缓存。

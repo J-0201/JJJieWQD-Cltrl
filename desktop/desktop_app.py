@@ -23,9 +23,9 @@ from pathlib import Path
 
 APP_NAME = "JJJieWQD-Cltrl"
 APP_TITLE = "JJJieWQD-Cltrl · Abaqus 本机工作台"
-APP_VERSION = "0.5.2"
-APP_USER_MODEL_ID = "JJJieWQD.Cltrl.Desktop.0.5.2"
-REQUIRED_SERVER_VERSION = "0.5.2"
+APP_VERSION = "0.5.3"
+APP_USER_MODEL_ID = "JJJieWQD.Cltrl.Desktop.0.5.3"
+REQUIRED_SERVER_VERSION = "0.5.3"
 DEFAULT_PORT = 8765
 
 
@@ -381,6 +381,70 @@ def launch_edge_fallback(url: str, data_dir: Path) -> None:
         webbrowser.open(url)
 
 
+def skin_native_titlebar(title: str, timeout: float = 8.0) -> bool:
+    """Switch the Windows title bar to a dark caption matching the app UI."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.windll.user32
+        dwmapi = ctypes.windll.dwmapi
+        target_pid = os.getpid()
+        found = {"hwnd": None}
+
+        @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+        def _enum_proc(hwnd, _lparam):
+            try:
+                if not user32.IsWindowVisible(hwnd):
+                    return True
+                pid = wintypes.DWORD()
+                user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                if pid.value != target_pid:
+                    return True
+                buf = ctypes.create_unicode_buffer(512)
+                user32.GetWindowTextW(hwnd, buf, 512)
+                text = buf.value or ""
+                if text == title or ("JJJieWQD" in text):
+                    found["hwnd"] = hwnd
+                    return False
+            except Exception:
+                pass
+            return True
+
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            user32.EnumWindows(_enum_proc, 0)
+            if found["hwnd"]:
+                break
+            time.sleep(0.15)
+        hwnd = found["hwnd"]
+        if not hwnd:
+            return False
+
+        dark = ctypes.c_int(1)
+        dwmapi.DwmSetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD]
+        dwmapi.DwmSetWindowAttribute.restype = ctypes.c_long
+        applied = False
+        for attr in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE (Win10 20H1+ / older)
+            if dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(dark), ctypes.sizeof(dark)) == 0:
+                applied = True
+                break
+        # Win11 22H2+ caption/border/text colors; silently ignored on older Windows.
+        for attr, color in ((35, 0x001F1107), (36, 0x00FFF5ED), (34, 0x0030180C)):
+            value = ctypes.c_uint32(color)
+            try:
+                dwmapi.DwmSetWindowAttribute(hwnd, attr, ctypes.byref(value), ctypes.sizeof(value))
+            except Exception:
+                pass
+        user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0027)  # NOMOVE|NOSIZE|NOZORDER|FRAMECHANGED
+        return applied
+    except Exception:
+        logging.debug("Dark titlebar skin skipped", exc_info=True)
+        return False
+
+
 def main() -> int:
     try:
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_USER_MODEL_ID)
@@ -421,6 +485,8 @@ def main() -> int:
                 )
                 api._bind(window)
                 webview.start(
+                    func=skin_native_titlebar,
+                    args=(APP_TITLE,),
                     gui="edgechromium",
                     debug=False,
                     private_mode=False,

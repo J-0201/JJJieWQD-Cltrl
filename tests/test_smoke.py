@@ -184,7 +184,7 @@ class HttpSmokeTests(unittest.TestCase):
     def test_health_and_catalog(self):
         health = self._get_json("/api/health")
         self.assertTrue(health.get("ok"))
-        self.assertEqual(health.get("version"), "0.5.2")
+        self.assertEqual(health.get("version"), "0.5.3")
         catalog = self._get_json("/api/export/catalog?project=demo_project")
         self.assertEqual(catalog["counts"]["charts"], 67)
         self.assertEqual(catalog["counts"]["animations"], 16)
@@ -205,6 +205,37 @@ class HttpSmokeTests(unittest.TestCase):
         pv = self._get_json("/api/export/preview?" + qp)
         self.assertEqual(pv.get("type"), "image")
         self.assertTrue(pv.get("data_url", "").startswith("data:image/png;base64,"))
+
+
+class VelocityBoundaryTests(unittest.TestCase):
+    def test_velocity_boundary_is_integrated_with_amplitude(self):
+        import server
+
+        inp = """
+*AMPLITUDE, NAME=RAMP, DEFINITION=SMOOTH STEP
+0., 0., 0.00006, 1., 0.00023, 1.
+*STEP
+*DYNAMIC, EXPLICIT
+, 0.00023
+*BOUNDARY, AMPLITUDE=RAMP, TYPE=VELOCITY
+RP_TOP, 2, 2, -5000.
+*END STEP
+"""
+        total_t, _smooth, targets, meta = server._scan_inp_tail(inp)
+        self.assertAlmostEqual(total_t, 0.00023, places=9)
+        self.assertTrue(targets)
+        # Velocity -5000 mm/s * integral(amplitude dt)=0.0002 s -> 1.0 mm, NOT 5000 mm (25000 %).
+        self.assertAlmostEqual(max(targets), 1.0, places=6)
+        self.assertAlmostEqual(meta["velocity_mm_s"], 5000.0, places=6)
+        self.assertTrue(meta["amplitude_smooth"])
+
+    def test_displacement_boundary_unchanged(self):
+        import server
+
+        inp = "*STEP\n*STATIC\n1., 1.\n*BOUNDARY\nRP_TOP, 2, 2, -0.5\n*END STEP\n"
+        _t, _smooth, targets, meta = server._scan_inp_tail(inp)
+        self.assertEqual(targets, [0.5])
+        self.assertEqual(meta["velocity_mm_s"], 0.0)
 
 
 class DetailPreviewTests(unittest.TestCase):
@@ -242,7 +273,7 @@ class DesktopHelperTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("desktop_app", ROOT / "desktop" / "desktop_app.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        self.assertEqual(mod.APP_VERSION, "0.5.2")
+        self.assertEqual(mod.APP_VERSION, "0.5.3")
         self.assertEqual(mod._safe_save_filename(r"..\evil/name.svg"), "name.svg")
         self.assertEqual(mod._safe_save_filename(""), "JJJieWQD-Cltrl_export.bin")
         self.assertEqual(mod._safe_save_filename('a<b>c:d"e|f?g*h'), "abcdefgh")

@@ -9,8 +9,8 @@ abstract: >-
   animations exported on demand without writing persistent preview files.
 type: software
 license: MIT
-version: 0.5.3
-date-released: 2026-12-30
+version: 0.6.0
+date-released: 2027-01-01
 authors:
   - name: "JJJieWQD-Cltrl contributors"
 keywords:

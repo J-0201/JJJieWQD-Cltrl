@@ -9,7 +9,7 @@ __pycache__/
 venv/
 env/
 
-# Local configuration & runtime data (contains personal project paths)
+# Local configuration & runtime data (contains personal project paths / control records)\nconsole_state/\nconsole_runs/
 projects.json
 *.local.json
 .env

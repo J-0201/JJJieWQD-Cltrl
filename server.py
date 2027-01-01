@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """JJJieWQD-Cltrl — local Abaqus automation console.
 
-Multi-project read-only monitor with on-demand ODB snapshot viewing.
-It never kills solver jobs, deletes simulation files, or submits new Abaqus runs.
+Multi-project monitor with on-demand ODB snapshot viewing and a run-control
+layer for *new* Abaqus jobs: existing jobs stay read-only, while jobs launched
+by this app can be paused with on-disk restart checkpoints and resumed with
+``abaqus recover``.  It never modifies or terminates uncontrolled solver jobs.
 """
 from __future__ import annotations
 
@@ -33,10 +35,12 @@ from urllib.parse import parse_qs, quote, urlencode, urlparse
 try:
     import export_engine
     import analysis_charts as ac
+    import run_control
     from analysis_charts import ChartUnavailable
 except Exception as _export_engine_exc:  # pragma: no cover
     export_engine = None
     ac = None
+    run_control = None
     _EXPORT_ENGINE_IMPORT_ERROR = repr(_export_engine_exc)
     class ChartUnavailable(Exception):
         pass
@@ -80,6 +84,7 @@ NUM = r"[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?"
 JOB_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 MAX_SCAN_DEPTH = 3
 CONFIG_LOCK = threading.RLock()
+_SIM_LOCK = threading.RLock()
 
 # Small, bounded metadata caches.  They keep only parsed scalar dictionaries
 # (a few KB per job), keyed by file mtime/size so changed solver files are
@@ -636,16 +641,29 @@ def _compute_project_summary(p: dict) -> dict:
     exists = path.exists() and path.is_dir()
     jobs_count = 0
     running = 0
+    paused = 0
     errors = 0
     if exists:
         try:
             scan = scan_project_files(path)
             jobs_count = len(scan["jobs"])
             active = active_jobs(query_processes())
+            records = run_control.list_records(p["id"]) if run_control is not None else {}
             for name, info in scan["jobs"].items():
-                sta = parse_sta(Path(info["dir"]), name)
-                if name in active and not sta["success"]:
+                jb_dir = Path(info["dir"])
+                rel = rel_dir_from_root(path, jb_dir)
+                rec = records.get(name)
+                if rec and rec.get("dir") != rel:
+                    rec = None
+                if rec is not None:
+                    rec = run_control.reconcile_record(path, rec)
+                sta = parse_sta(jb_dir, name)
+                if rec is not None and rec.get("state") in ("paused", "pausing") and not sta["success"]:
+                    paused += 1
+                elif name in active and not sta["success"]:
                     running += 1
+                elif rec is not None and rec.get("state") == "completed" and sta["success"]:
+                    pass
                 elif sta["exists"] and (sta["failed_marker"] or not sta["success"]):
                     errors += 1
         except Exception:
@@ -654,7 +672,7 @@ def _compute_project_summary(p: dict) -> dict:
         "id": p["id"], "name": p["name"], "path": p["path"], "height_mm": p["height_mm"],
         "height_source": p.get("height_source", ""),
         "note": p.get("note", ""), "path_exists": exists, "jobs_count": jobs_count,
-        "running_count": running, "error_count": errors,
+        "running_count": running, "paused_count": paused, "error_count": errors,
     }
 
 
@@ -1699,7 +1717,8 @@ def _job_height_hint(job_dir: Path, job: str, inp: dict, fallback_h0: float):
     return float(fallback_h0 or 0.0), "project"
 
 
-def build_job(job_dir: Path, job: str, active: dict, metrics: dict, h0: float, detail: bool = False) -> dict:
+def build_job(job_dir: Path, job: str, active: dict, metrics: dict, h0: float, detail: bool = False,
+              control: dict | None = None) -> dict:
     sta = parse_sta(job_dir, job)
     inp = dict(parse_inp(job_dir, job, h0))
     metric = metrics.get(job, {})
@@ -1726,8 +1745,13 @@ def build_job(job_dir: Path, job: str, active: dict, metrics: dict, h0: float, d
             if rate > 0:
                 eta_seconds = max(0.0, inp["total_time_s"] - sta["step_time_s"]) / rate
 
+    ctrl_state = str((control or {}).get("state") or "")
     if sta["success"]:
         status = "success"
+    elif ctrl_state == "pausing":
+        status = "pausing"
+    elif ctrl_state == "paused":
+        status = "paused"
     elif is_active:
         status = "running"
     elif sta["failed_marker"]:
@@ -1746,6 +1770,10 @@ def build_job(job_dir: Path, job: str, active: dict, metrics: dict, h0: float, d
         "has_gif": bool(list(job_dir.glob(f"{job}*.gif"))),
         "has_png": bool(list(job_dir.glob(f"{job}*.png"))),
     }
+    if control is not None and run_control is not None:
+        result["control"] = run_control.summary_for_job(control)
+        if control.get("pid") and status in ("running", "pausing"):
+            result["active_pid"] = control.get("pid")
     if detail:
         result["artifacts"] = job_artifacts(job_dir, job)
         result["curve"] = read_curve(job_dir, job)
@@ -1975,13 +2003,21 @@ def project_overview(project: dict) -> dict:
 
     jobs = []
     by_name = {}
+    controls = run_control.list_records(project["id"]) if run_control is not None else {}
     for name, info in scan["jobs"].items():
-        jb = build_job(Path(info["dir"]), name, active, metrics, h0)
-        jb["dir"] = rel_dir_from_root(root, Path(info["dir"]))
+        jdir = Path(info["dir"])
+        rel = rel_dir_from_root(root, jdir)
+        rec = controls.get(name)
+        if rec and rec.get("dir") != rel:
+            rec = None
+        if rec is not None:
+            rec = run_control.reconcile_record(root, rec)
+        jb = build_job(jdir, name, active, metrics, h0, control=rec)
+        jb["dir"] = rel
         jobs.append(jb)
         by_name[name] = jb
 
-    status_order = {"running": 0, "failed": 1, "stopped": 2, "queued": 3, "success": 4}
+    status_order = {"running": 0, "pausing": 1, "paused": 2, "failed": 3, "stopped": 4, "queued": 5, "success": 6}
     def sort_key(j):
         last = j["sta"].get("last_write")
         ts = datetime.strptime(last, "%Y-%m-%d %H:%M:%S").timestamp() if last else 0
@@ -2007,7 +2043,8 @@ def project_overview(project: dict) -> dict:
         jb = by_name.get(c["job"])
         queue.append({**c, "status": jb["status"] if jb else "queued", "pid": jb.get("active_pid") if jb else None})
 
-    counts = {"total": len(jobs), "running": 0, "success": 0, "failed": 0, "stopped": 0, "queued": 0}
+    counts = {"total": len(jobs), "running": 0, "success": 0, "failed": 0, "stopped": 0, "queued": 0,
+              "paused": 0, "pausing": 0}
     for j in jobs:
         counts[j["status"]] = counts.get(j["status"], 0) + 1
 
@@ -2108,7 +2145,7 @@ def pick_folder() -> str:
 # One-click export bundle (CSV + SVG charts + standalone HTML report)
 # ---------------------------------------------------------------------------
 
-STATUS_LABELS = {"running": "计算中", "success": "已完成", "failed": "失败", "stopped": "未完成", "queued": "排队中"}
+STATUS_LABELS = {"running": "计算中", "pausing": "暂停中", "paused": "已暂停", "success": "已完成", "failed": "失败", "stopped": "未完成", "queued": "排队中"}
 CHART_COLORS = ["#2f78ff", "#ffb84d", "#36d399", "#ad8bff", "#ff6b7a", "#39d0ff", "#f472b6", "#a3e635", "#fb923c", "#60a5fa"]
 
 
@@ -2676,7 +2713,7 @@ def export_preview(project: dict, job_name: str = "", rel_dir: str = "", item: s
 # ---------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "JJJieWQD-Cltrl/0.5.3"
+    server_version = "JJJieWQD-Cltrl/0.6.0"
 
     def log_message(self, fmt, *args):
         stream = sys.stderr
@@ -2896,10 +2933,28 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
         try:
             if path == "/api/health":
-                self.send_json({"ok": True, "time": now_iso(), "version": "0.5.3"})
+                self.send_json({"ok": True, "time": now_iso(), "version": "0.6.0"})
                 return
             if path == "/api/system":
                 self.send_json(system_status())
+                return
+            if path == "/api/sim/options":
+                if run_control is None:
+                    self.send_json({"ok": False, "error": "任务控制模块未加载"}, 500)
+                    return
+                pid = (qs.get("project") or [None])[0]
+                project = get_project(pid)
+                if not project:
+                    self.send_json({"error": "未找到项目"}, 404)
+                    return
+                self.send_json({
+                    "ok": True,
+                    "topology": run_control.cpu_topology(),
+                    "prefs": run_control.load_prefs(project["id"]),
+                    "abaqus_exists": bool(ABAQUS_CMD.exists()),
+                    "abaqus_cmd": str(ABAQUS_CMD),
+                    "memory": system_memory(),
+                })
                 return
             if path == "/api/projects":
                 projects = load_projects()
@@ -2993,8 +3048,19 @@ class Handler(BaseHTTPRequestHandler):
                 scan = scan_project_files(Path(project["path"]))
                 metrics = read_metrics(Path(project["path"]), scan["metrics_files"])
                 active = active_jobs(query_processes())
-                data = build_job(job_dir, job, active, metrics, h0, detail=True)
+                rec = None
+                if run_control is not None:
+                    rec = run_control.list_records(project["id"]).get(job)
+                    if rec and rec.get("dir") != str(rel_dir or "").strip("/"):
+                        rec = None
+                    if rec is not None:
+                        rec = run_control.reconcile_record(Path(project["path"]), rec)
+                data = build_job(job_dir, job, active, metrics, h0, detail=True, control=rec)
                 data["dir"] = rel_dir
+                if rec is not None and run_control is not None:
+                    data["control"] = run_control.control_view(Path(project["path"]), rec)
+                else:
+                    data["control"] = {"managed": False, "state": "external" if data.get("status") == "running" else "none"}
                 try:
                     data["builtin"] = detail_builtin_preview(
                         project, job_dir, job, rel_dir,
@@ -3051,6 +3117,54 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         try:
             payload = self.read_json() if int(self.headers.get("Content-Length") or 0) else {}
+            if parsed.path == "/api/sim/start":
+                if run_control is None:
+                    raise ValueError("任务控制模块未加载")
+                project = get_project(payload.get("project"))
+                if not project:
+                    raise ValueError("未找到项目")
+                with _SIM_LOCK:
+                    root = Path(project["path"])
+                    if not root.is_dir():
+                        raise ValueError("项目目录不存在")
+                    existing_jobs = set(scan_project_files(root).get("jobs", {}).keys())
+                    rec = run_control.start_run(
+                        project, payload.get("source_job") or "", payload.get("source_dir") or "",
+                        payload.get("job") or "", payload.get("options") or {}, ABAQUS_CMD,
+                        existing_jobs=existing_jobs,
+                    )
+                _invalidate_summary(project["id"])
+                try:
+                    if export_engine is not None:
+                        export_engine.clear_context_cache()
+                except Exception:
+                    pass
+                view = run_control.control_view(Path(project["path"]), rec)
+                self.send_json({"ok": True, "job": rec.get("job"), "control": view})
+                return
+            if parsed.path == "/api/sim/pause":
+                if run_control is None:
+                    raise ValueError("任务控制模块未加载")
+                project = get_project(payload.get("project"))
+                if not project:
+                    raise ValueError("未找到项目")
+                with _SIM_LOCK:
+                    rec = run_control.request_pause(project, payload.get("job") or "", ABAQUS_CMD)
+                self.send_json({"ok": True, "job": rec.get("job"),
+                                "control": run_control.control_view(Path(project["path"]), rec)})
+                return
+            if parsed.path == "/api/sim/resume":
+                if run_control is None:
+                    raise ValueError("任务控制模块未加载")
+                project = get_project(payload.get("project"))
+                if not project:
+                    raise ValueError("未找到项目")
+                with _SIM_LOCK:
+                    rec = run_control.resume_run(project, payload.get("job") or "", payload.get("options") or {}, ABAQUS_CMD)
+                _invalidate_summary(project["id"])
+                self.send_json({"ok": True, "job": rec.get("job"),
+                                "control": run_control.control_view(Path(project["path"]), rec)})
+                return
             if parsed.path == "/api/detect-project":
                 self.send_json({"ok": True, **detect_height_for_path(payload.get("path"))})
                 return
@@ -3093,6 +3207,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_json({"ok": True, "dir": project["path"]})
                 return
             self.send_json({"error": "not found"}, 404)
+        except FileNotFoundError as exc:
+            self.send_json({"ok": False, "error": str(exc)}, 404)
         except ValueError as exc:
             self.send_json({"ok": False, "error": str(exc)}, 400)
         except Exception as exc:
@@ -3124,7 +3240,7 @@ def main():
         return 0
     url = f"http://{HOST}:{PORT}/"
     warm_caches_async()
-    print(f"JJJieWQD-Cltrl console v0.5.3: {url}")
+    print(f"JJJieWQD-Cltrl console v0.6.0: {url}")
     print(f"Project registry: {CONFIG_FILE}")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()

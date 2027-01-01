@@ -184,7 +184,7 @@ class HttpSmokeTests(unittest.TestCase):
     def test_health_and_catalog(self):
         health = self._get_json("/api/health")
         self.assertTrue(health.get("ok"))
-        self.assertEqual(health.get("version"), "0.5.3")
+        self.assertEqual(health.get("version"), "0.6.0")
         catalog = self._get_json("/api/export/catalog?project=demo_project")
         self.assertEqual(catalog["counts"]["charts"], 67)
         self.assertEqual(catalog["counts"]["animations"], 16)
@@ -238,6 +238,104 @@ RP_TOP, 2, 2, -5000.
         self.assertEqual(meta["velocity_mm_s"], 0.0)
 
 
+class RunControlTests(unittest.TestCase):
+    def _topology(self):
+        return {
+            "logical": 4, "physical": 4, "hybrid": True, "full_mask": 0xF,
+            "performance": {"logical": 2, "physical": 2, "mask": 0x3, "lpis": [0, 1]},
+            "efficiency": {"logical": 2, "physical": 2, "mask": 0xC, "lpis": [2, 3]},
+            "standard": {"logical": 0, "physical": 0, "mask": 0, "lpis": []},
+            "cpus": [
+                {"lpi": 0, "group": 0, "core_id": 0, "kind": "performance", "efficiency_class": 1, "smt": False},
+                {"lpi": 1, "group": 0, "core_id": 1, "kind": "performance", "efficiency_class": 1, "smt": False},
+                {"lpi": 2, "group": 0, "core_id": 2, "kind": "efficiency", "efficiency_class": 0, "smt": False},
+                {"lpi": 3, "group": 0, "core_id": 3, "kind": "efficiency", "efficiency_class": 0, "smt": False},
+            ],
+            "recommended": {"cpus": 2, "domains": 2},
+        }
+
+    def test_input_rewrite_places_restart_after_procedure(self):
+        import tempfile
+        import run_control
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            src = root / "SRC.inp"
+            src.write_text(
+                "*HEADING\nT\n*RESTART, WRITE, FREQUENCY=1\n*STEP, NAME=S1\n"
+                "*DYNAMIC, EXPLICIT\n, 0.01\n*RESTART, WRITE, NUMBER INTERVAL=2\n"
+                "*OUTPUT, FIELD, NUMBER INTERVAL=5\n*NODE OUTPUT\nU\n*END STEP\n",
+                encoding="ascii",
+            )
+            dst = root / "DST.inp"
+            info = run_control.rewrite_input_for_restart(src, dst, "explicit", 8)
+            self.assertEqual(info["steps"], 1)
+            self.assertEqual(info["removed_restart_cards"], 2)
+            lines = [ln.strip() for ln in dst.read_text(encoding="ascii").splitlines() if ln.strip()]
+            i_step = lines.index("*STEP, NAME=S1")
+            self.assertEqual(lines[i_step + 1], "*DYNAMIC, EXPLICIT")
+            self.assertEqual(lines[i_step + 2], ", 0.01")
+            self.assertEqual(lines[i_step + 3], "*RESTART, WRITE, NUMBER INTERVAL=8, TIME MARKS=NO")
+            self.assertEqual(sum(1 for ln in lines if ln.upper().startswith("*RESTART, WRITE")), 1)
+            dst2 = root / "STD.inp"
+            run_control.rewrite_input_for_restart(src, dst2, "standard", 6)
+            self.assertIn("*RESTART, WRITE, FREQUENCY=6", dst2.read_text(encoding="ascii"))
+
+    def test_relative_include_rewritten_to_absolute(self):
+        import tempfile
+        import run_control
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "part.inp").write_text("*NODE\n1, 0, 0, 0\n", encoding="ascii")
+            src = root / "SRC.inp"
+            src.write_text(
+                "*HEADING\n*INCLUDE, INPUT=part.inp\n*STEP\n*DYNAMIC, EXPLICIT\n, 0.01\n*END STEP\n",
+                encoding="ascii",
+            )
+            dst = root / "sub" / "DST.inp"
+            dst.parent.mkdir()
+            info = run_control.rewrite_input_for_restart(src, dst, "explicit", 5)
+            text = dst.read_text(encoding="ascii")
+            self.assertEqual(info["rewritten_includes"], 1)
+            self.assertIn("INPUT=" + str((root / "part.inp").resolve()), text)
+
+    def test_options_and_command(self):
+        import run_control
+        topo = self._topology()
+        opts = run_control.normalize_options({
+            "cpus": 2, "domains": 2, "parallel": "domain", "mp_mode": "threads",
+            "memory_mb": 2048, "gpus": 0, "double": "explicit",
+            "affinity_mode": "performance", "priority": "below_normal", "restart_intervals": 7,
+        }, topo, "explicit")
+        self.assertEqual(opts["affinity_mask"], 0x3)
+        self.assertEqual(opts["affinity_label"], "仅性能核 P-core（2 逻辑线程）")
+        cmd = run_control.build_run_command("abq2025.bat", "RUN_X", opts, "start", "RUN_X.inp")
+        joined = " ".join(cmd)
+        for token in ("job=RUN_X", "input=RUN_X.inp", "cpus=2", "domains=2", "parallel=domain",
+                      "mp_mode=threads", "memory=2048mb", "double=explicit", "interactive"):
+            self.assertIn(token, joined)
+        self.assertEqual(run_control.build_run_command("abq", "RUN_X", opts, "recover")[-1], "interactive")
+        self.assertIn("recover", run_control.build_run_command("abq", "RUN_X", opts, "recover"))
+        with self.assertRaises(ValueError):
+            run_control.normalize_options({"cpus": 3, "affinity_mode": "performance"}, topo, "explicit")
+        custom = run_control.normalize_options({"cpus": 2, "affinity_mode": "custom", "affinity_lpis": [0, 2]}, topo, "explicit")
+        self.assertEqual(custom["affinity_mask"], 0x5)
+        with self.assertRaises(ValueError):
+            run_control.normalize_options({"affinity_mode": "custom", "affinity_lpis": []}, topo, "explicit")
+        with self.assertRaises(ValueError):
+            run_control.normalize_options({"extra_args": "job=OTHER"}, topo, "explicit")
+
+    def test_live_topology_and_unmanaged_pause_refused(self):
+        import tempfile
+        import run_control
+        topo = run_control.cpu_topology()
+        self.assertGreaterEqual(topo["logical"], 1)
+        self.assertGreater(topo["full_mask"], 0)
+        with tempfile.TemporaryDirectory() as td:
+            project = {"id": "smoke_no_such_project", "path": td}
+            with self.assertRaises(ValueError):
+                run_control.request_pause(project, "NOT_MANAGED", "abaqus")
+
+
 class DetailPreviewTests(unittest.TestCase):
     def test_builtin_detail_preview_without_legacy_curve(self):
         import tempfile
@@ -273,7 +371,7 @@ class DesktopHelperTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("desktop_app", ROOT / "desktop" / "desktop_app.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        self.assertEqual(mod.APP_VERSION, "0.5.3")
+        self.assertEqual(mod.APP_VERSION, "0.6.0")
         self.assertEqual(mod._safe_save_filename(r"..\evil/name.svg"), "name.svg")
         self.assertEqual(mod._safe_save_filename(""), "JJJieWQD-Cltrl_export.bin")
         self.assertEqual(mod._safe_save_filename('a<b>c:d"e|f?g*h'), "abcdefgh")

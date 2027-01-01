@@ -23,9 +23,9 @@ from pathlib import Path
 
 APP_NAME = "JJJieWQD-Cltrl"
 APP_TITLE = "JJJieWQD-Cltrl · Abaqus 本机工作台"
-APP_VERSION = "0.5.3"
-APP_USER_MODEL_ID = "JJJieWQD.Cltrl.Desktop.0.5.3"
-REQUIRED_SERVER_VERSION = "0.5.3"
+APP_VERSION = "0.6.0"
+APP_USER_MODEL_ID = "JJJieWQD.Cltrl.Desktop.0.6.0"
+REQUIRED_SERVER_VERSION = "0.6.0"
 DEFAULT_PORT = 8765
 
 
@@ -130,6 +130,9 @@ def prepare_environment() -> tuple[Path, Path, Path]:
     os.environ["FEA_CONSOLE_HOME"] = str(resources)
     os.environ["FEA_CONSOLE_INDEX"] = str(index_file)
     os.environ["FEA_CONSOLE_CONFIG"] = str(config_file)
+    # Tiny run-control records belong in the writable data directory, never in
+    # the PyInstaller temp dir or next to the read-only source tree.
+    os.environ.setdefault("FEA_CONSOLE_STATE_DIR", str(data_dir))
     os.environ.setdefault("PYTHONUTF8", "1")
     return resources, data_dir, config_file
 

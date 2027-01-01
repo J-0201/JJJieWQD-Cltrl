@@ -4,6 +4,25 @@ All notable changes to JJJieWQD-Cltrl are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2027-01-01
+
+### Added
+
+- **受控仿真任务控制（启动 / 断点暂停 / 恢复）**：
+  - 顶部「▶ 启动仿真」与作业详情「任务控制」标签页；从任意已扫描 INP 创建独立副本 `console_runs/<新作业名>/`，源作业目录完全只读。
+  - 启动参数面板：`cpus`、`domains`、`parallel=domain|loop`、`mp_mode=threads|mpi`、`threads_per_mpi_process`、`memory`、`gpus`、`double`、进程优先级、Scratch 目录、附加参数、断点保存点数。
+  - Windows 混合架构 CPU 拓扑识别（`GetSystemCpuSetInformation`），支持自动 / 仅性能核 P-core / 仅能效核 E-core / 自定义逻辑核心绑定，并用 `SetProcessAffinityMask` / `SetPriorityClass` 同步到 Abaqus 子进程树。
+  - 自动在副本每个分析步的过程卡后注入 `*RESTART, WRITE`（Explicit 使用 `NUMBER INTERVAL`，Standard 使用 `FREQUENCY`），相对 `*INCLUDE` 路径自动改写为绝对路径。
+  - 暂停时等待下一个 `Restart Number` 断点写入 `.sta` 后调用 `abaqus terminate`，进程退出且 `.lck` 释放后记为「已暂停」；支持原参数直接 `recover` 或调整并行/绑定参数后继续，并在恢复前校验重启动文件完整性。
+  - 外部/非受控作业不显示暂停按钮，工作台不向其发送 `terminate/suspend`，也不修改其文件；可在详情中以其 INP 启动独立受控副本。
+- 新增 `run_control.py` 模块；冒烟测试新增输入改写、相对 include、参数校验/命令构造、实时 CPU 拓扑与未受控作业拒绝暂停等用例。
+- 作业列表新增「已暂停」筛选与侧栏暂停徽标；受控运行卡片显示断点保存点、运行参数与控制记录。
+
+### Changed
+
+- 桌面端把控制记录写到可写数据目录（`FEA_CONSOLE_STATE_DIR`），不写入 PyInstaller 临时目录或只读源码目录。
+- 版本升至 `0.6.0`。
+
 ## [0.5.3] - 2026-12-30
 
 ### Fixed

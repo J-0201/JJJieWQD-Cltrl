@@ -624,6 +624,43 @@ pre.log{background:#050c18;border:1px solid var(--line);border-radius:11px;paddi
   .right-col{grid-template-columns:1fr}
   .active-foot{grid-template-columns:repeat(3,minmax(0,1fr))}
 }
+/* ===== Simulation run control ===== */
+.pill.paused,.pill.pausing{color:#ffe4a1;background:rgba(255,200,87,.13);border-color:rgba(255,200,87,.30)}
+.pill.paused .pd{animation:none}
+.project-badge.paused{background:rgba(255,200,87,.14);color:#ffe4a1}
+.btn.sim-accent{background:linear-gradient(135deg,#176f89,#1fae8c);border-color:transparent;color:#fff;box-shadow:0 8px 20px rgba(31,174,140,.18)}
+.btn.sim-pause{background:rgba(255,200,87,.10);border-color:rgba(255,200,87,.32);color:#ffe4a1}
+.btn.danger{background:rgba(255,107,122,.12);border-color:rgba(255,107,122,.3);color:#ffc2c9}
+.btn:disabled{opacity:.42;cursor:not-allowed;box-shadow:none}
+.sim-modal{width:min(940px,calc(100vw - 48px));margin-top:4vh}
+.sim-section-title{margin:15px 0 9px;color:#bcd7ff;font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;display:flex;align-items:center;gap:8px}
+.sim-section-title:before{content:"";width:3px;height:12px;border-radius:2px;background:var(--cyan)}
+.sim-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 12px}
+.sim-grid .form-row{margin-bottom:0}
+.sim-top-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:12px}
+.sim-form-row-sp{margin-top:12px}
+.sim-affinity-box{border:1px solid var(--line);border-radius:11px;padding:10px 12px;background:rgba(8,20,36,.45)}
+.sim-core-grid{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.sim-core-grid[hidden]{display:none}
+.sim-core{border:1px solid var(--line);background:rgba(255,255,255,.025);color:var(--muted);border-radius:8px;padding:4px 8px;font-size:10.5px;cursor:pointer;font-family:inherit}
+.sim-core:hover{border-color:var(--line2)}
+.sim-core.selected{border-color:rgba(57,208,255,.6);background:rgba(57,208,255,.14);color:#d7f3ff}
+.sim-core.p{border-left:3px solid rgba(57,208,255,.75)}
+.sim-core.e{border-left:3px solid rgba(255,200,87,.75)}
+.sim-topo{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.sim-chip{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:2px 8px}
+.sim-status-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:rgba(12,31,54,.6);margin-bottom:12px}
+.sim-status-banner .state{font-size:15px;font-weight:800}
+.sim-status-banner .hint{color:var(--muted);font-size:11px;margin-top:3px;line-height:1.55}
+.sim-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.sim-cp-list{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.sim-cp{font-size:10.5px;font-family:ui-monospace,Consolas,monospace;border:1px solid var(--line);border-radius:7px;padding:3px 7px;color:#cfe6ff;background:rgba(10,25,45,.6)}
+.sim-hist{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px}
+.sim-hist li{font-size:11px;color:var(--muted);line-height:1.55;display:flex;gap:8px}
+.sim-hist li b{color:#cfe4ff;font-weight:600;white-space:nowrap}
+.sim-note{font-size:11px;color:var(--muted);line-height:1.65;background:rgba(75,141,255,.07);border:1px solid rgba(75,141,255,.16);border-radius:10px;padding:9px 11px;margin-top:12px}
+.sim-preview-line{display:flex;flex-wrap:wrap;gap:6px;margin-top:7px}
+@media(max-width:980px){.sim-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.sim-top-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -640,7 +677,7 @@ pre.log{background:#050c18;border:1px solid var(--line);border-radius:11px;paddi
     <div class="sidebar-spacer"></div>
     <div class="side-card">
       <h4>本机状态</h4>
-      <div class="readonly-row"><span class="side-dot" id="sideDot"></span><span>只读监控 · 不自动终止/删除作业</span></div>
+      <div class="readonly-row"><span class="side-dot" id="sideDot"></span><span>原有作业只读 · 仅管理工作台启动的受控任务</span></div>
       <div id="sideDisks"></div>
     </div>
     <button type="button" class="feedback-entry" id="feedbackBtn" title="意见反馈 · 2381845510@qq.com">
@@ -663,6 +700,7 @@ pre.log{background:#050c18;border:1px solid var(--line);border-radius:11px;paddi
         <label class="switch" title="每 10 秒刷新">
           <input type="checkbox" id="autoRefresh" checked><span class="track"></span><span>自动刷新</span>
         </label>
+        <button class="btn sim-accent" id="simStartBtn" title="启动新的受控仿真任务（并行参数、CPU 绑定、断点暂停/恢复）">▶ 启动仿真</button>
         <button class="btn" id="refreshBtn">↻ 刷新</button>
         <button class="btn" id="winFullBtn" title="切换窗口全屏（F11）">⤢ 全屏</button>
         <button class="btn" id="exportBtn">⇩ 导出数据</button>
@@ -733,6 +771,7 @@ pre.log{background:#050c18;border:1px solid var(--line);border-radius:11px;paddi
       <div class="tabs" id="dTabs">
         <button data-tab="curve" class="active">反力曲线</button>
         <button data-tab="metrics">指标与模型</button>
+        <button data-tab="control">任务控制</button>
         <button data-tab="logs">日志</button>
         <button data-tab="files">产物文件</button>
       </div>
@@ -764,7 +803,86 @@ pre.log{background:#050c18;border:1px solid var(--line);border-radius:11px;paddi
       <section class="tabpane" id="tab-files">
         <div class="box"><h4>作业产物</h4><div class="file-grid" id="fileGrid"></div></div>
       </section>
+      <section class="tabpane" id="tab-control">
+        <div id="simControl"><div class="note-box">正在读取任务控制信息…</div></div>
+      </section>
     </div>
+  </div>
+</div>
+
+<!-- ===== 启动 / 断点继续：仿真任务参数 ===== -->
+<div class="mask" id="simMask">
+  <div class="modal sim-modal">
+    <div class="modal-head">
+      <div>
+        <h3 id="simModalTitle">▶ 启动仿真任务</h3>
+        <div class="modal-sub" id="simModalSub">从现有 INP 创建独立副本运行，不修改原作业目录</div>
+      </div>
+      <div class="modal-actions"><button type="button" class="icon-close" id="closeSimBtn">×</button></div>
+    </div>
+    <form class="form-body" id="simForm" autocomplete="off">
+      <div class="form-error" id="simError"></div>
+      <div class="sim-top-grid" id="simTopGrid">
+        <div class="form-row">
+          <label>源 INP 作业 <span class="req">*</span></label>
+          <select class="field" id="simSource"></select>
+          <div class="form-hint" id="simSourceHint">选择作为模板的已扫描作业；新任务复制到 console_runs/新作业名/</div>
+        </div>
+        <div class="form-row">
+          <label>新作业名 <span class="req">*</span></label>
+          <input class="field" id="simJobName" placeholder="例如 AL5_10_V15_M8_CTRL1" maxlength="100" autocomplete="off">
+          <div class="form-hint" id="simJobHint">必须是项目内唯一的新作业名，输出不会覆盖原作业。</div>
+        </div>
+      </div>
+      <div class="sim-section-title">并行与求解参数</div>
+      <div class="sim-grid">
+        <div class="form-row"><label>使用核数 <span style="color:var(--muted2)">cpus</span></label><input class="field" id="simCpus" type="number" min="1" step="1"></div>
+        <div class="form-row"><label>计算域数 <span style="color:var(--muted2)">domains</span></label><input class="field" id="simDomains" type="number" min="1" step="1"></div>
+        <div class="form-row"><label>并行模式 <span style="color:var(--muted2)">parallel</span></label><select class="field" id="simParallel"><option value="domain">domain（区域分解）</option><option value="loop">loop（循环并行）</option></select></div>
+        <div class="form-row"><label>并行通信 <span style="color:var(--muted2)">mp_mode</span></label><select class="field" id="simMpMode"><option value="threads">threads（线程）</option><option value="mpi">mpi（消息传递）</option></select></div>
+        <div class="form-row"><label>每 MPI 进程线程数 <span style="color:var(--muted2)">threads_per_mpi_process</span></label><input class="field" id="simTppm" type="number" min="1" step="1" placeholder="仅 mpi 模式"></div>
+        <div class="form-row"><label>内存上限 MB <span style="color:var(--muted2)">memory</span></label><input class="field" id="simMemory" type="number" min="64" step="64" placeholder="留空自动"></div>
+        <div class="form-row"><label>GPU 数量 <span style="color:var(--muted2)">gpus</span></label><input class="field" id="simGpus" type="number" min="0" step="1" value="0"></div>
+        <div class="form-row"><label>双精度 <span style="color:var(--muted2)">double</span></label><select class="field" id="simDouble"><option value="off">off（默认单精度）</option><option value="explicit">explicit</option><option value="both">both</option><option value="constraint">constraint</option></select></div>
+        <div class="form-row"><label>断点保存点数 <span style="color:var(--muted2)">NUMBER INTERVAL</span></label><input class="field" id="simRestart" type="number" min="1" max="100" step="1" value="10"></div>
+        <div class="form-row"><label>进程优先级</label><select class="field" id="simPriority"><option value="normal">普通</option><option value="below_normal">低于普通</option><option value="above_normal">高于普通</option><option value="high">高优先级</option></select></div>
+      </div>
+      <div class="sim-form-row-sp">
+        <div class="form-row" style="margin-bottom:0">
+          <label>CPU 绑定（性能核 / 能效核 / 自定义核心）</label>
+          <div class="sim-affinity-box">
+            <div class="sim-inline">
+              <select class="field" id="simAffinityMode" style="max-width:280px">
+                <option value="auto">自动（不绑定，由系统调度）</option>
+                <option value="performance">仅性能核 P-core</option>
+                <option value="efficiency">仅能效核 E-core</option>
+                <option value="custom">自定义逻辑核心…</option>
+              </select>
+              <span class="form-hint" id="simAffinityHint" style="margin:0"></span>
+            </div>
+            <div class="sim-topo" id="simTopo"></div>
+            <div class="sim-core-grid" id="simCoreGrid" hidden></div>
+          </div>
+        </div>
+      </div>
+      <div class="sim-top-grid sim-form-row-sp">
+        <div class="form-row" style="margin-bottom:0">
+          <label>Scratch 临时目录</label>
+          <input class="field" id="simScratch" placeholder="留空 = console_runs/新作业名/scratch" autocomplete="off">
+          <div class="form-hint">Abaqus scratch 与 TEMP/TMP 都指向这里，避免写入 C 盘。</div>
+        </div>
+        <div class="form-row" style="margin-bottom:0">
+          <label>附加 Abaqus 参数（高级，可选）</label>
+          <input class="field" id="simExtra" placeholder="例如 memory=4096mb double=explicit" autocomplete="off">
+          <div class="form-hint">空格分隔；不要填写 job / input / interactive 等保留项。</div>
+        </div>
+      </div>
+      <div class="sim-note" id="simNote">启动会复制源 INP 到独立的 <b>console_runs/新作业名/</b> 并注入 <b>*RESTART, WRITE</b> 断点保存卡片；源作业目录与原文件全程只读。<br>暂停时自动等待下一个断点保存点写入磁盘，再让 Abaqus 正常退出；之后可用 <b>recover</b> 从断点继续。断点暂停/恢复当前支持 Abaqus/Explicit；Abaqus/Standard 仅支持正常启动。</div>
+      <div class="form-foot" style="margin-top:14px">
+        <button type="button" class="btn ghost" id="simCancelBtn">取消</button>
+        <button type="submit" class="btn primary" id="simSubmitBtn">▶ 启动仿真</button>
+      </div>
+    </form>
   </div>
 </div>
 
@@ -959,8 +1077,8 @@ function pct(x,d=1){return isNum(x)?(Number(x)*100).toFixed(d)+'%':'—'}
 function gb(x){return isNum(x)?Number(x).toFixed(1)+' GB':'—'}
 function duration(sec){if(!isNum(sec)||Number(sec)<0)return '—';let s=Math.round(Number(sec)),h=Math.floor(s/3600),m=Math.floor((s%3600)/60);if(h>=24){const d=Math.floor(h/24);return `${d}d ${h%24}h`}return h?`${h}h ${m}m`:`${m}m ${s%60}s`}
 function fmtWall(s){if(!isNum(s))return '—';const t=Math.round(Number(s));const h=Math.floor(t/3600),m=Math.floor((t%3600)/60),sec=t%60;return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`}
-function statusLabel(s){return {running:'计算中',success:'已完成',failed:'失败',stopped:'未完成',queued:'排队中'}[s]||s}
-function statusIcon(s){return {running:'●',success:'✓',failed:'!',stopped:'◌',queued:'…'}[s]||'•'}
+function statusLabel(s){return {running:'计算中',pausing:'暂停中',paused:'已暂停',success:'已完成',failed:'失败',stopped:'未完成',queued:'排队中'}[s]||s}
+function statusIcon(s){return {running:'●',pausing:'⏸',paused:'⏸',success:'✓',failed:'!',stopped:'◌',queued:'…'}[s]||'•'}
 function toast(msg,err=false){const t=$('#toast');t.textContent=msg;t.className='toast'+(err?' err':'');t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',5000)}
 
 // ===== Local host status bar (CPU / memory / GPU) =====
@@ -1052,7 +1170,7 @@ function tagHtml(tags){return tags.map(([t,c])=>`<span class="tag ${c}">${esc(t)
 function renderSidebar(){
   $('#projectCount').textContent=state.projects.length;
   $('#projectList').innerHTML=state.projects.map(p=>{
-    const badge=p.running_count?`<span class="project-badge run">${p.running_count} 运行</span>`:p.error_count?`<span class="project-badge err">${p.error_count} 异常</span>`:`<span class="project-badge">${p.jobs_count}</span>`;
+    const badge=p.running_count?`<span class="project-badge run">${p.running_count} 运行</span>`:p.paused_count?`<span class="project-badge paused">${p.paused_count} 暂停</span>`:p.error_count?`<span class="project-badge err">${p.error_count} 异常</span>`:`<span class="project-badge">${p.jobs_count}</span>`;
     return `<div class="project-item ${p.id===state.projId?'active':''} ${p.id===state.switchingId?'switching':''}" data-id="${esc(p.id)}">
       <span class="project-ico">${p.path_exists?'▤':'?'}</span>
       <button type="button" class="project-main" data-select="${esc(p.id)}">
@@ -1077,24 +1195,29 @@ function renderHeader(){
   $('#projectTitle').textContent=p.name;
   $('#projectPath').textContent=p.path;
   $('#projectNote').textContent=p.note?('备注：'+p.note):'';
-  const hasRun=ov.counts.running>0;
-  $('#statusChip').textContent=hasRun?'计算中':'空闲';
-  $('#statusChip').style.background=hasRun?'rgba(57,208,255,.14)':'rgba(142,168,202,.12)';
-  $('#statusChip').style.color=hasRun?'#8ee7ff':'var(--muted)';
+  const hasRun=(ov.counts.running||0)+(ov.counts.pausing||0)>0;
+  const hasPaused=(ov.counts.paused||0)>0;
+  $('#statusChip').textContent=hasRun?'计算中':(hasPaused?'已暂停':'空闲');
+  $('#statusChip').style.background=hasRun?'rgba(57,208,255,.14)':(hasPaused?'rgba(255,200,87,.13)':'rgba(142,168,202,.12)');
+  $('#statusChip').style.color=hasRun?'#8ee7ff':(hasPaused?'#ffe4a1':'var(--muted)');
   $('#updatedText').textContent='更新于 '+ov.now.slice(11);
   $('#sideDot').className='side-dot'+(hasRun?'':' off');
   $('#liveDot').className='side-dot'+(ov.counts.failed?' off':'');
 }
 
 function renderHero(){
-  const ov=state.ov,active=ov.jobs.find(j=>j.status==='running');
+  const ov=state.ov,active=ov.jobs.find(j=>j.status==='running'||j.status==='pausing');
   let activeHtml='';
   if(active){
     const tf=active.time_fraction??0,strain=active.strain_now??0,target=active.inp.target_strain||.1;
+    const managedRun=active.control&&active.control.managed&&active.control.state==='running'&&active.status==='running';
     activeHtml=`<div class="active-card">
       <div class="active-head">
-        <div class="active-label"><span class="pulse"></span>当前计算 · PID ${esc(active.active_pid||'—')}</div>
-        <span class="pill running"><span class="pd"></span>${statusLabel('running')}</span>
+        <div class="active-label"><span class="pulse"></span>${active.status==='pausing'?'正在等待保存断点':'当前计算'} · PID ${esc(active.active_pid||'—')}</div>
+        <div style="display:flex;align-items:center;gap:8px">
+          ${managedRun?`<button type="button" class="btn sm sim-pause" data-hero-pause="${esc(active.job)}" title="等待下一个断点保存点写入磁盘后暂停，可随时继续">⏸ 暂停并保存断点</button>`:''}
+          <span class="pill ${active.status}"><span class="pd"></span>${statusLabel(active.status)}</span>
+        </div>
       </div>
       <div class="active-job">${esc(active.job)}</div>
       <div class="active-tags">${tagHtml(jobTags(active.job))}</div>
@@ -1134,6 +1257,8 @@ function renderHero(){
       <div class="meter ${fdisk.used_percent>92?'warn':''}"><i style="width:${fdisk.used_percent||0}%"></i></div>
     </div>`;
   $('#heroGrid').innerHTML=activeHtml+stats;
+  const heroPause=$('#heroGrid [data-hero-pause]');
+  if(heroPause)heroPause.onclick=()=>{if(typeof pauseSimJob==='function')pauseSimJob(heroPause.dataset.heroPause)};
 }
 
 // ===== Jobs =====
@@ -1141,14 +1266,15 @@ function renderJobs(){
   const ov=state.ov;
   $$('#filterTabs').forEach(x=>x.remove());
   const counts=ov.counts;
-  const filters=[['all','全部',ov.jobs.length],['running','计算中',counts.running||0],['success','已完成',counts.success||0],['error','异常',((counts.failed||0)+(counts.stopped||0))],['queued','排队',counts.queued||0]];
+  const filters=[['all','全部',ov.jobs.length],['running','计算中',(counts.running||0)+(counts.pausing||0)],['paused','已暂停',counts.paused||0],['success','已完成',counts.success||0],['error','异常',((counts.failed||0)+(counts.stopped||0))],['queued','排队',counts.queued||0]];
   const tabs=document.createElement('div');tabs.className='filter-tabs';tabs.id='filterTabs';
   tabs.innerHTML=filters.map(([id,label,n])=>`<button type="button" data-filter="${id}" class="${state.filter===id?'active':''}">${label}<span>${n}</span></button>`).join('');
   $('.job-tools').insertBefore(tabs,$('.search'));
   tabs.querySelectorAll('button').forEach(b=>b.onclick=()=>{state.filter=b.dataset.filter;renderJobs()});
   const q=state.search.trim().toLowerCase();
   let jobs=ov.jobs.filter(j=>{
-    if(state.filter==='running'&&j.status!=='running')return false;
+    if(state.filter==='running'&&!['running','pausing'].includes(j.status))return false;
+    if(state.filter==='paused'&&!['paused','pausing'].includes(j.status))return false;
     if(state.filter==='success'&&j.status!=='success')return false;
     if(state.filter==='queued'&&j.status!=='queued')return false;
     if(state.filter==='error'&&!['failed','stopped'].includes(j.status))return false;
@@ -1161,8 +1287,9 @@ function renderJobs(){
     const tf=j.time_fraction,sf=j.strain_now!==null?j.strain_now/(j.inp.target_strain||.1):null;
     const m=j.metric||{};
     let metricMain='—',metricSub='暂无后处理指标';
-    if(j.status==='running'){
-      metricMain=num(j.sta.step_time_s,5)+' s';metricSub='当前顶板分析时间';
+    if(['running','pausing','paused'].includes(j.status)){
+      metricMain=num(j.sta.step_time_s,5)+' s';
+      metricSub=j.status==='paused'?'断点已保存 · 可在详情继续':(j.status==='pausing'?'正在保存断点…':'当前顶板分析时间');
     }else if(isNum(m.peak_force_N)){
       metricMain=Number(m.peak_force_N).toFixed(1)+' N';metricSub=`峰值 @ ${pct(m.peak_strain,1)}${isNum(m.max_KE_IE_after_3pct)?' · KE/IE '+pct(m.max_KE_IE_after_3pct,3):''}`;
     }
@@ -2627,6 +2754,412 @@ setInterval(()=>{if(!document.hidden)loadSystemStatus()},3000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadSystemStatus()});
 loadSystemStatus();
 loadOverview();
+</script>
+<script>
+// ===== Simulation run control (start / resumable pause / recover) =====
+let simOptions=null,simOptionsProj='',simModalState={mode:'start',resumeJob:null,jobNameTouched:false};
+let simDetailTimer=null,simPausePollTimer=null;
+const SIM_PRIORITY_LABELS={normal:'普通',below_normal:'低于普通',above_normal:'高于普通',high:'高优先级'};
+const SIM_STATE_LABELS={running:'计算中',pausing:'暂停中（等待保存断点）',paused:'已暂停（断点已保存）',completed:'已完成',failed:'失败',stopped:'未完成',queued:'排队中',external:'外部运行中',none:'未受控'};
+
+function simShowError(msg){
+  const el=$('#simError');if(!el)return;
+  if(msg){el.textContent=msg;el.classList.add('show')}else{el.textContent='';el.classList.remove('show')}
+}
+function simSourceJobs(){
+  return ((state.ov&&state.ov.jobs)||[]).filter(j=>j.inp&&j.inp.exists);
+}
+function simUniqueJobName(base){
+  let names=new Set(((state.ov&&state.ov.jobs)||[]).map(j=>j.job));
+  base=String(base||'SIM_RUN').slice(0,88)||'SIM_RUN';
+  let name=base,i=1;
+  while(names.has(name)){i++;name=base+'_'+i}
+  return name;
+}
+function simSelectedSource(){
+  const raw=$('#simSource')?$('#simSource').value:'';
+  try{const a=JSON.parse(raw);return {job:a[0]||'',dir:a[1]||''}}catch(e){return {job:'',dir:''}}
+}
+async function ensureSimOptions(force){
+  if(!force&&simOptions&&simOptionsProj===state.projId)return simOptions;
+  const d=await api('/api/sim/options?project='+encodeURIComponent(state.projId));
+  simOptions=d;simOptionsProj=state.projId;
+  return d;
+}
+function simPopulateSources(selectedJob,selectedDir){
+  const sel=$('#simSource');const jobs=simSourceJobs();
+  if(!jobs.length){
+    sel.innerHTML='<option value="">（项目中未找到带 INP 的作业）</option>';
+    sel.disabled=true;return;
+  }
+  jobs.sort((a,b)=>String(a.job).localeCompare(String(b.job)));
+  sel.innerHTML=jobs.map(j=>{
+    const value=JSON.stringify([j.job,j.dir||'']);
+    const label=j.job+(j.control&&j.control.managed?'  [受控]':'')+(j.dir?'  ·  '+j.dir:'');
+    return `<option value="${esc(value)}">${esc(label)}</option>`;
+  }).join('');
+  sel.disabled=false;
+  if(selectedJob){
+    const want=JSON.stringify([selectedJob,selectedDir||'']);
+    const opts=$$('#simSource option');
+    const hit=opts.find(o=>o.value===want)||opts.find(o=>{try{return JSON.parse(o.value)[0]===selectedJob}catch(e){return false}});
+    if(hit)sel.value=hit.value;
+  }
+  simUpdateSourceHint();
+}
+function simUpdateSourceHint(){
+  const hint=$('#simSourceHint');if(!hint)return;
+  const src=simSelectedSource();const jobs=(state.ov&&state.ov.jobs)||[];
+  const j=jobs.find(x=>x.job===src.job&&(x.dir||'')===src.dir);
+  const name=($('#simJobName')&&$('#simJobName').value.trim())||'新作业名';
+  if(!j){hint.textContent='项目中未找到带 INP 的作业，请先添加包含 INP 的项目目录。';return}
+  const managed=j.control&&j.control.managed?' · 当前为受控任务（可作为模板再启动）':'';
+  hint.textContent=`源目录 ${j.dir||'.'} 保持只读${managed}；新任务输出到 console_runs/${name}/`;
+}
+function simRenderTopology(){
+  const topo=(simOptions&&simOptions.topology)||{};const kinds=topo.kinds||[];
+  $('#simTopo').innerHTML=
+    `<span class="sim-chip">${topo.hybrid?'混合架构':'同构'} · ${topo.physical||'—'} 物理核 / ${topo.logical||'—'} 逻辑线程</span>`+
+    kinds.filter(k=>k.logical>0).map(k=>`<span class="sim-chip">${esc(k.label)} ${k.physical} 核 / ${k.logical} 线程</span>`).join('');
+  const mode=$('#simAffinityMode');
+  const perfOpt=mode.querySelector('option[value="performance"]');
+  const effOpt=mode.querySelector('option[value="efficiency"]');
+  if(perfOpt)perfOpt.disabled=!(topo.hybrid&&topo.performance&&topo.performance.logical>0);
+  if(effOpt)effOpt.disabled=!(topo.efficiency&&topo.efficiency.logical>0);
+  const cpus=topo.cpus||[];
+  $('#simCoreGrid').innerHTML=cpus.map(c=>{
+    const kindTxt=c.kind==='performance'?'P':c.kind==='efficiency'?'E':'C';
+    const cls=c.kind==='performance'?'p':c.kind==='efficiency'?'e':'';
+    return `<button type="button" class="sim-core ${cls}" data-lpi="${c.lpi}" title="逻辑处理器 LPI ${c.lpi}${c.kind==='performance'?' · 性能核 P-core':c.kind==='efficiency'?' · 能效核 E-core':' · 标准核心'}${c.smt?' · SMT 双线程':''}">${kindTxt}${c.lpi}${c.smt?'·2T':''}</button>`;
+  }).join('');
+  $$('#simCoreGrid .sim-core').forEach(b=>b.onclick=()=>{b.classList.toggle('selected');simUpdateAffinityHint()});
+  const mem=simOptions.memory;
+  const note=$('#simNote');
+  if(mem&&isNum(mem.total_gb))note.dataset.mem=String(mem.total_gb);
+  simUpdateAffinityHint();
+}
+function simSelectedCustomLpis(){
+  return $$('#simCoreGrid .sim-core.selected').map(b=>Number(b.dataset.lpi));
+}
+function simUpdateAffinityHint(){
+  if(!simOptions)return;
+  const topo=simOptions.topology||{};const mode=$('#simAffinityMode').value;
+  const grid=$('#simCoreGrid');const hint=$('#simAffinityHint');
+  const cpusEl=$('#simCpus'),domEl=$('#simDomains');
+  const logical=Number(topo.logical||1);
+  cpusEl.max=logical;
+  let avail=logical;
+  if(mode==='custom'){
+    grid.hidden=false;
+    const n=simSelectedCustomLpis().length;avail=n;
+    hint.textContent=n?`已选 ${n} 个逻辑处理器；使用核数 cpus 不能超过 ${n}`:'请至少选择一个逻辑处理器';
+  }else{
+    grid.hidden=true;
+    if(mode==='performance'){
+      avail=(topo.performance&&topo.hybrid)?Number(topo.performance.logical||logical):logical;
+      hint.textContent=(topo.hybrid&&topo.performance)?`仅绑定性能核 P-core：${topo.performance.physical} 核 / ${topo.performance.logical} 线程（其余核心不被 Abaqus 使用）`:'当前 CPU 未检测到混合架构，等同于全部逻辑处理器';
+    }else if(mode==='efficiency'){
+      avail=topo.efficiency?Number(topo.efficiency.logical||0):0;
+      hint.textContent=(topo.hybrid&&topo.efficiency&&avail)?`仅绑定能效核 E-core：${topo.efficiency.physical} 核 / ${topo.efficiency.logical} 线程`:'未检测到能效核';
+    }else{
+      hint.textContent='不调用 CPU 亲和性绑定，由 Windows 调度器分配核心';
+    }
+  }
+  if(mode!=='custom'&&avail>0&&Number(cpusEl.value)>avail)cpusEl.value=String(avail);
+  if((($('#simParallel')||{}).value||'domain')==='domain'){
+    domEl.max=cpusEl.value||'1';
+    if(Number(domEl.value)>Number(cpusEl.value||1))domEl.value=cpusEl.value||'1';
+  }
+  simUpdateSourceHint();
+}
+function simUpdateDeps(){
+  let parallel=$('#simParallel').value;const mp=$('#simMpMode').value;
+  if(mp==='mpi'&&parallel==='loop'){parallel='domain';$('#simParallel').value='domain'}
+  const dom=$('#simDomains');dom.disabled=(parallel==='loop');
+  if(parallel==='loop')dom.value='1';else{dom.max=$('#simCpus').value||'1';if(Number(dom.value||0)<1)dom.value='1'}
+  const tppm=$('#simTppm');tppm.disabled=(mp!=='mpi');if(mp!=='mpi')tppm.value='';
+  $('#simCpus').max=((simOptions&&simOptions.topology&&simOptions.topology.logical)||$('#simCpus').max||1);
+  simUpdateAffinityHint();
+}
+function simFillForm(o){
+  o=o||{};const topo=(simOptions&&simOptions.topology)||{};const rec=topo.recommended||{cpus:1,domains:1};
+  const cpus=isNum(o.cpus)?Number(o.cpus):Number(rec.cpus||1);
+  $('#simCpus').value=String(Math.max(1,Math.min(Number(topo.logical||cpus),cpus)));
+  const parallel=o.parallel==='loop'?'loop':'domain';
+  $('#simParallel').value=parallel;
+  const domains=isNum(o.domains)?Number(o.domains):cpus;
+  $('#simDomains').value=String(parallel==='loop'?1:Math.max(1,Math.min(cpus,domains)));
+  $('#simMpMode').value=o.mp_mode==='mpi'?'mpi':'threads';
+  $('#simTppm').value=(o.threads_per_mpi_process!==null&&o.threads_per_mpi_process!==undefined&&o.threads_per_mpi_process!=='')?String(o.threads_per_mpi_process):'';
+  $('#simMemory').value=(o.memory_mb!==null&&o.memory_mb!==undefined&&o.memory_mb!=='')?String(o.memory_mb):'';
+  $('#simGpus').value=String(isNum(o.gpus)?Number(o.gpus):0);
+  $('#simDouble').value=['off','explicit','both','constraint'].includes(o.double)?o.double:'off';
+  $('#simRestart').value=String(isNum(o.restart_intervals)?Number(o.restart_intervals):10);
+  $('#simPriority').value=SIM_PRIORITY_LABELS[o.priority]?o.priority:'normal';
+  let mode=['auto','performance','efficiency','custom'].includes(o.affinity_mode)?o.affinity_mode:'auto';
+  const perfOpt=$('#simAffinityMode').querySelector('option[value="performance"]');
+  const effOpt=$('#simAffinityMode').querySelector('option[value="efficiency"]');
+  if(mode==='performance'&&perfOpt&&perfOpt.disabled)mode='auto';
+  if(mode==='efficiency'&&effOpt&&effOpt.disabled)mode='auto';
+  $('#simAffinityMode').value=mode;
+  const lpis=Array.isArray(o.affinity_lpis)?o.affinity_lpis.map(Number):[];
+  $$('#simCoreGrid .sim-core').forEach(b=>b.classList.toggle('selected',lpis.includes(Number(b.dataset.lpi))));
+  $('#simScratch').value=String(o.scratch||'');
+  $('#simExtra').value=String(o.extra_args||'');
+  simUpdateDeps();
+}
+function simCollectOptions(){
+  const parallel=$('#simParallel').value,mp=$('#simMpMode').value;
+  const mode=$('#simAffinityMode').value;
+  const cpus=Number($('#simCpus').value||1);
+  const out={
+    cpus:cpus,
+    parallel:parallel,
+    domains:parallel==='loop'?1:Number($('#simDomains').value||cpus),
+    mp_mode:mp,
+    threads_per_mpi_process:(mp==='mpi'&&$('#simTppm').value!=='')?Number($('#simTppm').value):null,
+    memory_mb:$('#simMemory').value!==''?Number($('#simMemory').value):null,
+    gpus:Number($('#simGpus').value||0),
+    double:$('#simDouble').value,
+    priority:$('#simPriority').value,
+    affinity_mode:mode,
+    affinity_lpis:mode==='custom'?simSelectedCustomLpis():[],
+    restart_intervals:Number($('#simRestart').value||10),
+    scratch:$('#simScratch').value.trim(),
+    extra_args:$('#simExtra').value.trim()
+  };
+  return out;
+}
+async function openSimModal(mode,opts){
+  if(!state.ov)return;
+  opts=opts||{};simShowError('');
+  const submit=$('#simSubmitBtn');
+  $('#simMask').classList.add('show');
+  submit.disabled=true;submit.textContent='正在读取参数…';
+  try{
+    if(!simOptions||simOptionsProj!==state.projId){await ensureSimOptions();simRenderTopology();}
+    if(!simOptions.topology){await ensureSimOptions(true);simRenderTopology();}
+    simModalState={mode:mode==='resume'?'resume':'start',resumeJob:opts.job||null};
+    const prefs=simOptions.prefs||{};
+    if(mode==='resume'){
+      $('#simNote').innerHTML='当前作业已暂停，断点保存在运行目录的 .abq / .mdl / .pac / .stt 等文件中。继续时调用 <b>abaqus job=&lt;作业名&gt; recover</b>，从最近断点恢复并应用修改后的并行与 CPU 绑定参数；不会重新复制 INP，也不会改动源作业目录。断点暂停/恢复当前支持 Abaqus/Explicit。';
+      $('#simModalTitle').textContent='▶ 调整参数并从断点继续';
+      $('#simModalSub').textContent='作业 '+String(opts.job||'')+' · 使用 abaqus recover 从最近保存的断点继续，可修改并行与 CPU 绑定参数';
+      $('#simTopGrid').style.display='none';
+      const c=opts.control||(state.detail&&state.detail.control)||{};
+      $('#simSource').disabled=true;$('#simJobName').disabled=true;
+      $('#simJobName').value=String(opts.job||'');
+      simFillForm(c.options||{});
+      $('#simScratch').value=String((c.options&&c.options.scratch)||'');
+      submit.textContent='▶ 从断点继续';
+      submit.disabled=!(c.can_resume!==false);
+    }else{
+      $('#simNote').innerHTML='启动会复制源 INP 到独立的 <b>console_runs/新作业名/</b> 并注入 <b>*RESTART, WRITE</b> 断点保存卡片；源作业目录与原文件全程只读。<br>暂停时自动等待下一个断点保存点写入磁盘，再让 Abaqus 正常退出；之后可用 <b>recover</b> 从断点继续。断点暂停/恢复当前支持 Abaqus/Explicit；Abaqus/Standard 仅支持正常启动。';
+      $('#simModalTitle').textContent='▶ 启动仿真任务';
+      $('#simModalSub').textContent='从现有 INP 创建独立副本运行，不修改原作业目录';
+      $('#simTopGrid').style.display='';
+      $('#simJobName').disabled=false;
+      simPopulateSources(opts.sourceJob||'',opts.sourceDir||'');
+      simFillForm(opts.options||prefs||{});
+      // Stored normalized prefs may carry the previous run's auto scratch; do not reuse it for a new job.
+      if(/console_runs/i.test($('#simScratch').value))$('#simScratch').value='';
+      const src=simSelectedSource();
+      const base=opts.jobName||((src.job||'SIM_RUN')+'_CTRL');
+      $('#simJobName').value=simUniqueJobName(base);
+      simModalState.jobNameTouched=!!opts.jobName;
+      simUpdateDeps();
+      submit.textContent='▶ 启动仿真';
+      submit.disabled=!src.job||!simOptions.abaqus_exists;
+      if(!simOptions.abaqus_exists)simShowError('未找到 Abaqus 命令（'+String(simOptions.abaqus_cmd||'abaqus')+'）；请确认已安装 Abaqus 或设置环境变量 ABAQUS_CMD。');
+      else if(!src.job)simShowError('当前项目没有可用的 INP 作业。');
+      simUpdateSourceHint();
+    }
+  }catch(e){simShowError('读取启动参数失败：'+e.message);submit.disabled=true;submit.textContent='无法启动'}
+}
+function closeSimModal(){simShowError('');$('#simMask').classList.remove('show')}
+async function simSubmit(e){
+  if(e)e.preventDefault();simShowError('');
+  const btn=$('#simSubmitBtn');const mode=simModalState.mode;
+  const options=simCollectOptions();
+  let payload={project:state.projId},url='/api/sim/start';
+  if(mode==='resume'){
+    if(!simModalState.resumeJob){simShowError('缺少要恢复的作业名。');return}
+    payload.job=simModalState.resumeJob;payload.options=options;url='/api/sim/resume';
+  }else{
+    const src=simSelectedSource();const job=$('#simJobName').value.trim();
+    if(!src.job){simShowError('请选择源 INP 作业。');return}
+    if(!job){simShowError('请填写新作业名。');return}
+    if(!/^[A-Za-z0-9_.-]+$/.test(job)){simShowError('新作业名只能包含字母、数字、下划线、点和短横线。');return}
+    payload.source_job=src.job;payload.source_dir=src.dir;payload.job=job;payload.options=options;url='/api/sim/start';
+  }
+  const oldText=btn.textContent;btn.disabled=true;btn.textContent=mode==='resume'?'正在从断点继续…':'正在创建副本并启动…';
+  try{
+    const d=await api(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    closeSimModal();
+    toast(mode==='resume'?`已从断点继续：${d.job}`:`已启动受控仿真：${d.job}`);
+    await loadOverview(true);
+    if(mode==='resume'){
+      if(state.detail&&state.detail.job===payload.job){await refreshDetail();setDetailTab('control');simStartPausePoll()}
+    }else{
+      try{await openDetail(d.job,(d.control&&d.control.dir)||('console_runs/'+d.job));setDetailTab('control')}catch(_){}
+    }
+  }catch(ex){
+    simShowError(ex.message||'操作失败');
+    btn.disabled=false;btn.textContent=oldText;
+  }
+}
+async function pauseSimJob(job){
+  if(!job)return;
+  try{
+    const d=await api('/api/sim/pause',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:state.projId,job})});
+    toast(`已请求暂停 ${job}：正在等待下一个断点保存点写入磁盘…`);
+    if(state.detail&&state.detail.job===job){state.detail.control=d.control;renderDetail()}
+    simStartPausePoll();
+    loadOverview(true);
+  }catch(e){toast('暂停失败：'+e.message,true)}
+}
+async function resumeDirect(job){
+  try{
+    const d=await api('/api/sim/resume',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:state.projId,job})});
+    toast(`已从断点继续：${job}`);
+    if(state.detail&&state.detail.job===job){state.detail.control=d.control;renderDetail()}
+    await refreshDetail();
+    loadOverview(true);
+  }catch(e){toast('继续失败：'+e.message,true)}
+}
+function simStartPausePoll(){
+  clearTimeout(simPausePollTimer);simPausePollTimer=null;
+  if(!state.detail||!$('#detailMask').classList.contains('show'))return;
+  const c=state.detail.control||{};
+  if(!c.managed||c.state!=='pausing')return;
+  simPausePollTimer=setTimeout(async()=>{
+    if(!state.detail)return;
+    await refreshDetail();
+    simStartPausePoll();
+    if(state.detail&&state.detail.control&&state.detail.control.state==='paused')loadOverview(true);
+  },1300);
+}
+function simOptsPairs(o){
+  o=o||{};const out=[];
+  out.push(['使用核数 cpus',o.cpus]);
+  if((o.parallel||'domain')==='domain')out.push(['计算域数 domains',o.domains]);
+  out.push(['并行模式 parallel',o.parallel||'domain']);
+  out.push(['并行通信 mp_mode',(o.mp_mode||'threads')+(o.threads_per_mpi_process?' · threads_per_mpi_process='+o.threads_per_mpi_process:'')]);
+  out.push(['CPU 绑定',o.affinity_label||'自动（不绑定）']);
+  out.push(['进程优先级',SIM_PRIORITY_LABELS[o.priority]||o.priority||'普通']);
+  if(o.memory_mb)out.push(['内存上限',o.memory_mb+' MB']);
+  if(Number(o.gpus||0)>0)out.push(['GPU 数量',o.gpus]);
+  out.push(['双精度 double',o.double||'off']);
+  out.push(['断点保存点数',o.restart_intervals]);
+  if(o.scratch)out.push(['Scratch 目录',o.scratch]);
+  if(o.extra_args)out.push(['附加参数',o.extra_args]);
+  return out;
+}
+function simOptsKv(o){
+  return simOptsPairs(o).map(([k,v])=>`<div class="k">${esc(k)}</div><div class="v">${esc(v===null||v===undefined||v===''?'—':v)}</div>`).join('');
+}
+function simRenderControl(j){
+  const box=$('#simControl');if(!box||!j)return;
+  const c=j.control||{};
+  if(!c.managed){
+    const hasInp=!!(j.inp&&j.inp.exists);
+    box.innerHTML=`<div class="box"><h4>任务控制</h4>
+      <div class="note-box" style="margin-bottom:12px">该作业不是由工作台受控启动的任务（可能是外部脚本或 Abaqus/CAE 启动）。工作台不会对它发送暂停、终止命令，也不会修改它的输入文件或占用它的进程。</div>
+      <div class="sim-note" style="margin-top:0">如需可调参数、可暂停/断点续算，请以它的 INP 为模板创建独立副本：工作台会复制到 <b>console_runs/新作业名/</b> 并注入重启动卡片，原作业目录完全只读。</div>
+      <div class="sim-actions"><button type="button" class="btn sim-accent" id="ctrlStartCopyBtn" ${hasInp?'':'disabled'}>▶ 以该作业 INP 启动受控副本</button>${hasInp?'':'<span class="form-hint">该作业缺少 INP 文件，无法创建副本</span>'}</div>
+    </div>`;
+    const b=$('#ctrlStartCopyBtn');if(b)b.onclick=()=>openSimModal('start',{sourceJob:j.job,sourceDir:j.dir||''});
+    return;
+  }
+  const st=c.state||'running';
+  const label=SIM_STATE_LABELS[st]||st;
+  let hint='',actions='';
+  if(st==='running'){
+    hint=c.solver==='explicit'?'受控运行中。点击暂停后，工作台会等待下一个断点保存点写入磁盘，再让 Abaqus 正常退出，可从断点恢复。':'Abaqus/Standard 作业运行中。'+c.pause_reason;
+    actions=`<button type="button" class="btn sim-pause" id="ctrlPauseBtn" ${c.can_pause?'':'disabled'}>⏸ 暂停并保存断点</button>`+
+      `<button type="button" class="btn" id="ctrlNewRunBtn">＋ 同参数新作业</button>`+
+      (c.can_pause?'':`<span class="form-hint" style="margin:0">${esc(c.pause_reason||'当前不可暂停')}</span>`);
+  }else if(st==='pausing'){
+    hint='正在等待下一个断点保存点落盘（Restart Number 增加）并通知 Abaqus 正常退出；此过程不会丢进度，请稍候…';
+    actions=`<button type="button" class="btn sim-pause" disabled>⏳ 正在保存断点并暂停…</button>`;
+  }else if(st==='paused'){
+    hint=c.can_resume?'断点已保存到磁盘，可直接继续，也可以调整核数、计算域数、CPU 绑定等参数后再恢复。':'断点文件不完整，暂时无法恢复：'+(c.pause_reason||'');
+    actions=`<button type="button" class="btn primary" id="ctrlResumeDirectBtn" ${c.can_resume?'':'disabled'}>▶ 直接继续（沿用当前参数）</button>`+
+      `<button type="button" class="btn" id="ctrlResumeEditBtn" ${c.can_resume?'':'disabled'}>⚙ 调整参数并继续</button>`+
+      `<button type="button" class="btn" id="ctrlNewRunBtn">＋ 新作业</button>`;
+  }else if(st==='completed'){
+    hint='作业已成功完成，无需继续。';
+    actions=`<button type="button" class="btn sim-accent" id="ctrlNewRunBtn">▶ 同参数再启动新作业</button>`;
+  }else{
+    hint='任务当前状态：'+label+(c.last_error?'（'+c.last_error+'）':'')+'。可查看「日志」标签页了解详情，或重新启动受控作业。';
+    actions=`<button type="button" class="btn sim-accent" id="ctrlNewRunBtn">▶ 重新启动受控作业</button>`;
+  }
+  const cp=(c.restart_points||[]).map(p=>`<span class="sim-cp">#${esc(p.number)} @ t=${esc(Number(p.time_s).toExponential(3))} s</span>`).join('');
+  const hist=(c.history||[]).slice().reverse().map(h=>`<li><b>${esc(h.time||'')}</b><span>${esc(h.message||h.action||'')}</span></li>`).join('');
+  const infoObj={
+    state:label,
+    pid:c.pid||'—',
+    source_job:c.source_job||'—',
+    solver:c.solver==='explicit'?'Abaqus/Explicit':(c.solver==='standard'?'Abaqus/Standard':'—'),
+    started_at:c.started_at||'—',
+    paused_at:c.paused_at||'—',
+    resumed_at:c.resumed_at?`${c.resumed_at}（已恢复 ${c.resume_count||0} 次）`:'—',
+    last_checkpoint:c.last_checkpoint?`#${c.last_checkpoint.number} @ t=${Number(c.last_checkpoint.time_s).toExponential(3)} s`:'尚无',
+    input_file:c.input_file||'—'
+  };
+  const infoKv=Object.entries(infoObj).map(([k,v])=>{
+    const labels={state:'当前状态',pid:'受控 PID',source_job:'源 INP 作业',solver:'求解器',started_at:'启动时间',paused_at:'暂停时间',resumed_at:'最近恢复',last_checkpoint:'最近断点',input_file:'运行输入文件'};
+    return `<div class="k">${esc(labels[k]||k)}</div><div class="v">${esc(v)}</div>`;
+  }).join('');
+  box.innerHTML=`<div class="sim-status-banner">
+      <div><div class="state"><span class="pill ${st}"><span class="pd"></span>${esc(label)}</span></div><div class="hint">${esc(hint)}</div></div>
+      <div class="sim-actions" style="margin:0">${actions}</div>
+    </div>
+    <div class="detail-grid">
+      <div class="box"><h4>受控运行状态</h4><div class="kv">${infoKv}</div>
+        <h4 style="margin-top:14px">断点保存点（共 ${esc(c.restart_count||0)} 个）</h4>
+        <div class="sim-cp-list">${cp||'<span class="form-hint" style="margin:0">尚无断点记录；启动后第一个保存间隔完成时才会写入 Restart Number。</span>'}</div>
+        ${c.last_error?`<div class="form-hint warn" style="margin-top:10px">最近错误：${esc(c.last_error)}</div>`:''}
+      </div>
+      <div class="box"><h4>运行参数</h4><div class="kv">${simOptsKv(c.options||{})}</div></div>
+    </div>
+    <div class="box" style="margin-top:14px"><h4>控制记录</h4>${hist?`<ul class="sim-hist">${hist}</ul>`:'<div class="form-hint" style="margin:0">暂无控制记录</div>'}</div>`;
+  const pauseBtn=$('#ctrlPauseBtn');if(pauseBtn)pauseBtn.onclick=()=>pauseSimJob(j.job);
+  const resumeBtn=$('#ctrlResumeDirectBtn');if(resumeBtn)resumeBtn.onclick=()=>resumeDirect(j.job);
+  const editBtn=$('#ctrlResumeEditBtn');if(editBtn)editBtn.onclick=()=>openSimModal('resume',{job:j.job,control:c});
+  const newBtn=$('#ctrlNewRunBtn');if(newBtn)newBtn.onclick=()=>openSimModal('start',{sourceJob:c.source_job||j.job,sourceDir:c.source_dir||j.dir||'',options:c.options||{}});
+}
+// Wrap existing detail renderer so the control tab stays in sync during polling/refresh.
+const _origRenderDetail=renderDetail;
+renderDetail=function(){_origRenderDetail();try{simRenderControl(state.detail);simStartPausePoll()}catch(e){}};
+const _origSetDetailTab=setDetailTab;
+setDetailTab=function(tab){_origSetDetailTab(tab);if(tab==='control'&&state.detail)simRenderControl(state.detail)};
+const _origCloseDetail=closeDetail;
+closeDetail=function(){clearTimeout(simPausePollTimer);simPausePollTimer=null;_origCloseDetail()};
+
+// Wiring
+$('#simStartBtn').onclick=()=>openSimModal('start',{});
+$('#closeSimBtn').onclick=closeSimModal;
+$('#simCancelBtn').onclick=closeSimModal;
+$('#simForm').addEventListener('submit',simSubmit);
+$('#simSource').addEventListener('change',()=>{
+  simUpdateSourceHint();
+  const src=simSelectedSource();
+  if(simModalState.mode==='start'&&src.job&&!simModalState.jobNameTouched){
+    $('#simJobName').value=simUniqueJobName(src.job+'_CTRL');
+    simUpdateSourceHint();
+  }
+  const submit=$('#simSubmitBtn');if(simModalState.mode==='start')submit.disabled=!src.job||!simOptions||!simOptions.abaqus_exists;
+});
+$('#simJobName').addEventListener('input',()=>{simModalState.jobNameTouched=true;simUpdateSourceHint()});
+$('#simCpus').addEventListener('input',()=>{const dom=$('#simDomains');if(dom){dom.max=$('#simCpus').value||'1';if((($('#simParallel')||{}).value||'domain')==='domain'&&Number(dom.value)>Number($('#simCpus').value||1))dom.value=$('#simCpus').value||'1'}});
+$('#simParallel').addEventListener('change',simUpdateDeps);
+$('#simMpMode').addEventListener('change',simUpdateDeps);
+$('#simAffinityMode').addEventListener('change',simUpdateAffinityHint);
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&$('#simMask')&&$('#simMask').classList.contains('show')){closeSimModal()}
+});
+
 </script>
 </body>
 </html>

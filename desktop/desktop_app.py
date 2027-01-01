@@ -23,9 +23,9 @@ from pathlib import Path
 
 APP_NAME = "JJJieWQD-Cltrl"
 APP_TITLE = "JJJieWQD-Cltrl · Abaqus 本机工作台"
-APP_VERSION = "0.6.1"
-APP_USER_MODEL_ID = "JJJieWQD.Cltrl.Desktop.0.6.1"
-REQUIRED_SERVER_VERSION = "0.6.1"
+APP_VERSION = "0.7.0"
+APP_USER_MODEL_ID = "JJJieWQD.Cltrl.Desktop.0.7.0"
+REQUIRED_SERVER_VERSION = "0.7.0"
 DEFAULT_PORT = 8765
 
 
@@ -155,7 +155,7 @@ def start_backend(preferred_port: int):
             last_error = OSError(f"端口 {port} 已被现有控制台占用")
             continue
         try:
-            httpd = server.ThreadingHTTPServer(("127.0.0.1", port), server.Handler)
+            httpd = server.ThreadingHTTPServer((os.environ.get("FEA_CONSOLE_HOST") or "127.0.0.1", port), server.Handler)
         except OSError as exc:
             last_error = exc
             continue

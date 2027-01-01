@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#07111f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>JJJieWQD-Cltrl · 手机版</title>
+<style>
+:root{
+  --bg:#07111f; --bg2:#0b1a2e; --card:rgba(15,31,54,.84); --card2:rgba(20,41,70,.72);
+  --line:rgba(132,178,255,.18); --line2:rgba(132,178,255,.30);
+  --text:#edf5ff; --muted:#93accb; --faint:#6d86a6;
+  --blue:#4b8dff; --cyan:#45d7ef; --green:#36d399; --orange:#ffb06b; --red:#ff6b7a; --purple:#ad8bff; --yellow:#f7cf5b;
+  --safe-b:env(safe-area-inset-bottom,0px); --safe-t:env(safe-area-inset-top,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:15px;line-height:1.45;overscroll-behavior-y:contain}
+body{min-height:100dvh;background:
+  radial-gradient(1200px 520px at 88% -10%,rgba(75,141,255,.22),transparent 62%),
+  radial-gradient(900px 520px at -8% 18%,rgba(255,160,90,.10),transparent 58%),
+  linear-gradient(180deg,#07111f 0%,#0a1729 55%,#07111f 100%);
+  background-attachment:fixed}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer}
+a{color:inherit}
+.mhead{position:sticky;top:0;z-index:20;padding:calc(10px + var(--safe-t)) 14px 10px;background:rgba(6,15,28,.82);backdrop-filter:blur(18px);border-bottom:1px solid var(--line)}
+.mhead-top{display:flex;align-items:center;gap:10px}
+.mark{width:38px;height:38px;border-radius:11px;flex:0 0 auto;background:linear-gradient(145deg,#ffb15e,#ff7a3c 55%,#b54319);box-shadow:0 6px 18px rgba(255,122,60,.32),inset 0 1px 0 rgba(255,255,255,.35);display:grid;place-items:center;font-weight:900;color:#1c0d03;font-size:19px;letter-spacing:-1px}
+.brandwrap{min-width:0;flex:1}
+.brandwrap h1{margin:0;font-size:15px;font-weight:800;letter-spacing:.2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brandwrap p{margin:1px 0 0;font-size:11px;color:var(--muted);display:flex;align-items:center;gap:6px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 8px rgba(54,211,153,.8);display:inline-block}
+.dot.warn{background:var(--orange);box-shadow:0 0 8px rgba(255,176,107,.8)}
+.iconbtn{width:38px;height:38px;border-radius:11px;border:1px solid var(--line);background:rgba(20,41,70,.72);display:grid;place-items:center;font-size:17px;color:#d7e7ff}
+.iconbtn:active{transform:scale(.96)}
+.projrow{display:flex;align-items:center;gap:8px;margin-top:10px}
+.projsel{flex:1;min-width:0;height:40px;border-radius:11px;border:1px solid var(--line);background:rgba(13,28,49,.9);padding:0 12px;font-weight:700;font-size:14px;appearance:none;background-image:linear-gradient(45deg,transparent 50%,#8fb0da 50%),linear-gradient(135deg,#8fb0da 50%,transparent 50%);background-position:calc(100% - 16px) 17px,calc(100% - 11px) 17px;background-size:5px 5px,5px 5px;background-repeat:no-repeat}
+.stamp{font-size:10.5px;color:var(--faint);white-space:nowrap}
+main{padding:12px 12px calc(28px + var(--safe-b));max-width:760px;margin:0 auto}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.stat{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:10px 8px;text-align:center;position:relative;overflow:hidden}
+.stat b{display:block;font-size:20px;line-height:1.15;font-variant-numeric:tabular-nums}
+.stat span{display:block;font-size:10.5px;color:var(--muted);margin-top:3px;white-space:nowrap}
+.stat.run b{color:var(--cyan)} .stat.pause b{color:var(--orange)} .stat.ok b{color:var(--green)} .stat.bad b{color:var(--red)}
+.stat.active{border-color:var(--line2);box-shadow:0 0 0 1px rgba(75,141,255,.28),0 8px 22px rgba(0,0,0,.22)}
+.tools{display:flex;flex-direction:column;gap:8px;margin-bottom:10px}
+.search{width:100%;height:42px;border-radius:12px;border:1px solid var(--line);background:rgba(10,24,43,.82);padding:0 13px;outline:none}
+.search:focus{border-color:rgba(75,141,255,.6);box-shadow:0 0 0 3px rgba(75,141,255,.12)}
+.chips{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:1px}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:0 0 auto;border:1px solid var(--line);background:rgba(16,34,59,.72);border-radius:999px;padding:6px 12px;font-size:12px;color:var(--muted);font-weight:600}
+.chip.on{background:linear-gradient(135deg,rgba(75,141,255,.3),rgba(69,215,239,.14));border-color:rgba(98,165,255,.55);color:#eaf4ff}
+.jobs{display:flex;flex-direction:column;gap:10px}
+.job{border:1px solid var(--line);background:var(--card);border-radius:16px;padding:12px 13px 11px;position:relative;overflow:hidden;transition:transform .12s ease,border-color .12s ease}
+.job:active{transform:scale(.992);border-color:var(--line2)}
+.job::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--faint);opacity:.85}
+.job.s-running::before,.job.s-pausing::before{background:var(--cyan)}
+.job.s-paused::before,.job.s-frozen::before,.job.s-queued::before{background:var(--orange)}
+.job.s-success::before{background:var(--green)}
+.job.s-failed::before,.job.s-stopped::before{background:var(--red)}
+.job-top{display:flex;align-items:flex-start;gap:8px}
+.job-name{font-size:15px;font-weight:800;letter-spacing:.1px;word-break:break-all;flex:1;min-width:0}
+.pill{flex:0 0 auto;font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:rgba(255,255,255,.03);white-space:nowrap}
+.pill.running,.pill.pausing{color:#7fe6ff;border-color:rgba(69,215,239,.35);background:rgba(69,215,239,.1)}
+.pill.paused,.pill.frozen,.pill.queued{color:#ffd09c;border-color:rgba(255,176,107,.4);background:rgba(255,176,107,.11)}
+.pill.success{color:#7df0c2;border-color:rgba(54,211,153,.4);background:rgba(54,211,153,.1)}
+.pill.failed,.pill.stopped{color:#ff9ca6;border-color:rgba(255,107,122,.4);background:rgba(255,107,122,.1)}
+.job-sub{display:flex;gap:8px;align-items:center;font-size:11px;color:var(--faint);margin-top:2px;min-height:16px;flex-wrap:wrap}
+.badge{font-size:10px;padding:1px 6px;border-radius:5px;border:1px solid var(--line);color:var(--muted);background:rgba(255,255,255,.025)}
+.badge.odb{color:#c7b3ff;border-color:rgba(173,139,255,.35)}
+.progress{margin-top:10px}
+.progress-head{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-bottom:5px}
+.progress-head b{color:#dcecff;font-variant-numeric:tabular-nums}
+.track{height:6px;border-radius:999px;background:rgba(255,255,255,.075);overflow:hidden}
+.track i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--blue),var(--cyan));transition:width .35s ease}
+.s-paused .track i,.s-frozen .track i{background:linear-gradient(90deg,#ff9c52,#ffd08a)}
+.s-success .track i{background:linear-gradient(90deg,#25b984,#6df0c5)}
+.s-failed .track i,.s-stopped .track i{background:linear-gradient(90deg,#e45566,#ff9ca6)}
+.job-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px}
+.jm{background:rgba(255,255,255,.032);border:1px solid rgba(132,178,255,.09);border-radius:10px;padding:6px 8px;min-width:0}
+.jm span{display:block;font-size:10px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.jm b{display:block;font-size:13px;font-weight:750;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.job-foot{display:flex;justify-content:space-between;align-items:center;margin-top:9px;font-size:11px;color:var(--faint)}
+.empty{text-align:center;color:var(--muted);padding:44px 18px;border:1px dashed var(--line);border-radius:16px;background:rgba(10,22,40,.4)}
+.empty b{display:block;color:#d9e9ff;font-size:15px;margin-bottom:4px}
+.footnote{text-align:center;color:var(--faint);font-size:11px;line-height:1.7;padding:16px 8px 4px}
+/* bottom sheet */
+.mask{position:fixed;inset:0;z-index:40;background:rgba(2,8,17,.68);backdrop-filter:blur(4px);opacity:0;pointer-events:none;transition:opacity .2s ease}
+.mask.show{opacity:1;pointer-events:auto}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:90dvh;display:flex;flex-direction:column;background:linear-gradient(180deg,#0e2038 0%,#0a182b 100%);border-top:1px solid rgba(132,178,255,.28);border-radius:20px 20px 0 0;box-shadow:0 -18px 50px rgba(0,0,0,.5);transform:translateY(105%);transition:transform .23s cubic-bezier(.2,.8,.25,1);padding-bottom:var(--safe-b)}
+.mask.show .sheet{transform:translateY(0)}
+.sheet-grip{width:42px;height:4px;border-radius:999px;background:rgba(255,255,255,.22);margin:8px auto 4px;flex:0 0 auto}
+.sheet-head{display:flex;align-items:flex-start;gap:8px;padding:5px 15px 8px;flex:0 0 auto}
+.sheet-head h2{margin:0;font-size:16px;font-weight:800;word-break:break-all;line-height:1.3}
+.sheet-head p{margin:3px 0 0;font-size:11px;color:var(--muted)}
+.sheet-close{width:32px;height:32px;border-radius:10px;border:1px solid var(--line);background:rgba(20,41,70,.7);color:#cfe2ff;font-size:17px;flex:0 0 auto;display:grid;place-items:center}
+.tabs{display:flex;gap:6px;padding:0 15px 9px;flex:0 0 auto}
+.tab{flex:1;height:36px;border-radius:10px;border:1px solid var(--line);background:rgba(17,36,62,.6);color:var(--muted);font-size:12.5px;font-weight:700}
+.tab.on{background:linear-gradient(135deg,rgba(75,141,255,.32),rgba(69,215,239,.12));border-color:rgba(98,165,255,.52);color:#f2f8ff}
+.sheet-body{overflow-y:auto;padding:2px 15px 22px;-webkit-overflow-scrolling:touch}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:8px}
+.tile{border:1px solid rgba(132,178,255,.13);background:rgba(255,255,255,.03);border-radius:12px;padding:9px 10px;min-width:0}
+.tile span{display:block;font-size:10.5px;color:var(--faint)}
+.tile b{display:block;font-size:14px;margin-top:2px;word-break:break-word;font-variant-numeric:tabular-nums}
+.sec-title{font-size:11px;letter-spacing:.6px;color:var(--faint);margin:15px 2px 6px;text-transform:uppercase;font-weight:700}
+.note{font-size:11.5px;line-height:1.65;color:var(--muted);background:rgba(75,141,255,.07);border:1px solid rgba(75,141,255,.16);border-radius:11px;padding:9px 11px;margin-top:10px}
+.warn{color:#ffc690;background:rgba(255,160,80,.08);border-color:rgba(255,160,80,.25)}
+.actions{display:flex;flex-direction:column;gap:8px;margin-top:11px}
+.btn{height:44px;border-radius:12px;border:1px solid var(--line);background:rgba(20,41,70,.78);color:#e7f2ff;font-weight:750;font-size:14px;display:flex;align-items:center;justify-content:center;gap:7px;padding:0 12px}
+.btn:active{transform:scale(.985)}
+.btn:disabled{opacity:.45;pointer-events:none}
+.btn.primary{background:linear-gradient(135deg,#3a7cf2,#2f66d8);border-color:rgba(132,178,255,.6);box-shadow:0 8px 20px rgba(58,124,242,.25)}
+.btn.warnbtn{background:linear-gradient(135deg,#c77734,#a85d22);border-color:rgba(255,196,131,.55)}
+.btn.danger{background:rgba(255,107,122,.12);border-color:rgba(255,107,122,.35);color:#ffbcc3}
+.btn.ghost{background:rgba(255,255,255,.025)}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:7px 2px;border-bottom:1px dashed rgba(132,178,255,.12);font-size:12.5px}
+.kv:last-child{border-bottom:0}
+.kv span{color:var(--muted);flex:0 0 auto}
+.kv b{text-align:right;font-weight:650;word-break:break-all}
+.hist{list-style:none;padding:0;margin:6px 0 0;display:flex;flex-direction:column;gap:5px}
+.hist li{font-size:11px;color:var(--muted);line-height:1.5;background:rgba(255,255,255,.025);border-radius:8px;padding:6px 8px;display:flex;gap:7px}
+.hist li b{color:#cfe4ff;flex:0 0 auto;font-weight:650}
+.chartbox{margin-top:9px;background:rgba(5,13,25,.6);border:1px solid rgba(132,178,255,.14);border-radius:13px;padding:8px;overflow-x:auto}
+.chartbox svg{max-width:100%;height:auto;display:block}
+.chartcap{font-size:11px;color:var(--muted);margin-top:8px;line-height:1.6}
+.metric-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.mchip{font-size:11px;padding:5px 8px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid var(--line);color:#cfe2ff}
+.mchip b{color:#fff;margin-left:4px}
+.toast{position:fixed;left:50%;bottom:calc(22px + var(--safe-b));transform:translate(-50%,16px);z-index:80;max-width:88vw;padding:10px 14px;border-radius:11px;background:rgba(13,29,50,.96);border:1px solid var(--line2);color:#edf5ff;font-size:12.5px;box-shadow:0 12px 30px rgba(0,0,0,.45);opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.err{border-color:rgba(255,107,122,.5);color:#ffd0d5}
+.loading{display:flex;align-items:center;justify-content:center;padding:34px 0;color:var(--muted);font-size:13px;gap:8px}
+.spin{width:15px;height:15px;border-radius:50%;border:2px solid rgba(255,255,255,.16);border-top-color:var(--blue);animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+body.lock{overflow:hidden}
+@media(min-width:640px){
+  main{padding:16px 18px 34px}
+  .stats{gap:10px}
+  .job-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .sheet{left:50%;right:auto;width:560px;transform:translate(-50%,105%)}
+  .mask.show .sheet{transform:translate(-50%,0)}
+}
+</style>
+</head>
+<body>
+<header class="mhead">
+  <div class="mhead-top">
+    <div class="mark">J</div>
+    <div class="brandwrap">
+      <h1>JJJieWQD-Cltrl · 手机版</h1>
+      <p><span class="dot" id="liveDot"></span><span id="connText">连接电脑上的本机工作台</span></p>
+    </div>
+    <button class="iconbtn" id="refreshBtn" aria-label="刷新" title="刷新">↻</button>
+  </div>
+  <div class="projrow">
+    <select class="projsel" id="projSel" aria-label="切换项目"></select>
+    <span class="stamp" id="stamp">—</span>
+  </div>
+</header>
+
+<main>
+  <section class="stats" id="stats" aria-label="状态统计"></section>
+  <div class="tools">
+    <input class="search" id="q" type="search" placeholder="搜索作业名…" autocomplete="off">
+    <div class="chips" id="chips"></div>
+  </div>
+  <section class="jobs" id="jobList"><div class="loading"><span class="spin"></span>正在读取电脑端项目…</div></section>
+  <div class="footnote">手机作为监控与控制面板，实际 Abaqus 求解仍在电脑上运行。<br>预览不落盘 · 仅与你本机的 JJJieWQD-Cltrl 服务通信</div>
+</main>
+
+<div class="mask" id="sheetMask" aria-hidden="true">
+  <section class="sheet" id="sheet" role="dialog" aria-modal="true" aria-label="作业详情">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head">
+      <div style="flex:1;min-width:0"><h2 id="sheetTitle">—</h2><p id="sheetSub">—</p></div>
+      <button class="sheet-close" id="sheetClose" aria-label="关闭">×</button>
+    </div>
+    <div class="tabs">
+      <button class="tab on" data-tab="overview">概览</button>
+      <button class="tab" data-tab="control">任务控制</button>
+      <button class="tab" data-tab="curve">反力曲线</button>
+    </div>
+    <div class="sheet-body" id="sheetBody"></div>
+  </section>
+</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+(() => {
+  const $ = s => document.querySelector(s);
+  const $$ = s => Array.from(document.querySelectorAll(s));
+  const S = { projects:[], pid:'', ov:null, filter:'all', q:'', detail:null, ddata:null, tab:'overview', loading:false, busy:false, timer:null, toastTimer:null, detailToken:0 };
+  const STATUS = { running:'计算中', pausing:'暂停中', paused:'已暂停', frozen:'已冻结', success:'已完成', failed:'失败', stopped:'未完成', queued:'排队中' };
+  const CTRL_STATE = { running:'运行中', pausing:'暂停中', paused:'已暂停（断点已保存）', frozen:'已冻结（保留内存）', completed:'已完成', failed:'失败', stopped:'已停止', frozen_pending:'冻结中', external:'外部作业' };
+  const $id = s => document.getElementById(s);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const isNum = v => typeof v === 'number' && isFinite(v);
+  const nf = (v, d = 2) => isNum(v) ? Number(v).toFixed(d).replace(/\.?0+$/, '') : '—';
+  const pct = v => isNum(v) ? (v * 100).toFixed(2).replace(/\.?0+$/, '') + '%' : '—';
+  const clamp01 = v => Math.max(0, Math.min(1, isNum(v) ? v : 0));
+
+  function toast(msg, isErr) {
+    const el = $id('toast'); el.textContent = msg; el.classList.toggle('err', !!isErr); el.classList.add('show');
+    clearTimeout(S.toastTimer); S.toastTimer = setTimeout(() => el.classList.remove('show'), isErr ? 4200 : 2200);
+  }
+  async function api(path, opt) {
+    const r = await fetch(path, Object.assign({ cache:'no-store', headers:{ 'Accept':'application/json' } }, opt || {}));
+    let j = null; try { j = await r.json(); } catch (e) { j = null; }
+    if (!r.ok || !j || j.error || j.ok === false) throw new Error((j && j.error) || ('请求失败 HTTP ' + r.status));
+    return j;
+  }
+  function setConn(ok, text) {
+    const d = $id('liveDot'); d.classList.toggle('warn', !ok); $id('connText').textContent = text || (ok ? '已连接电脑工作台' : '连接中断，正在重试');
+  }
+
+  async function loadProjects() {
+    const d = await api('/api/projects');
+    S.projects = d.projects || [];
+    if (!S.pid || !S.projects.some(p => p.id === S.pid)) S.pid = (S.projects[0] && S.projects[0].id) || '';
+    try { if (S.pid) localStorage.setItem('jjj_mobile_pid', S.pid); } catch (e) {}
+    renderProjSelect();
+  }
+  function renderProjSelect() {
+    const sel = $id('projSel');
+    if (!S.projects.length) { sel.innerHTML = '<option value="">（未登记项目）</option>'; sel.disabled = true; return; }
+    sel.disabled = false;
+    sel.innerHTML = S.projects.map(p => `<option value="${esc(p.id)}"${p.id === S.pid ? ' selected' : ''}>${esc(p.name || p.id)}</option>`).join('');
+  }
+
+  async function loadOverview(silent) {
+    if (S.loading) return; S.loading = true;
+    if (!silent) setConn(true, '正在同步电脑端状态…');
+    try {
+      if (!S.pid) { await loadProjects(); if (!S.pid) { S.ov = null; renderAll(); setConn(true, '尚未登记项目'); return; } }
+      const d = await api('/api/overview?project=' + encodeURIComponent(S.pid));
+      S.ov = d;
+      if (Array.isArray(d.projects) && d.projects.length) { S.projects = d.projects; renderProjSelect(); }
+      setConn(true, '已连接电脑工作台');
+      renderAll();
+    } catch (e) {
+      setConn(false, '连接失败：' + e.message);
+      if (!S.ov) $id('jobList').innerHTML = `<div class="empty"><b>无法读取项目</b>${esc(e.message)}<br><span style="font-size:11px">请确认电脑端工作台正在运行、手机与电脑在同一局域网</span></div>`;
+      if (!silent) toast(e.message, true);
+    } finally { S.loading = false; }
+  }
+
+  function renderAll() {
+    if (!S.ov) return;
+    const ov = S.ov; if (ov.project) { const sel = $id('projSel'); if (sel.value !== ov.project.id) { S.pid = ov.project.id; renderProjSelect(); } }
+    $id('stamp').textContent = '更新 ' + new Date().toLocaleTimeString('zh-CN', { hour12:false, hour:'2-digit', minute:'2-digit', second:'2-digit' });
+    renderStats(); renderChips(); renderJobs();
+  }
+  function renderStats() {
+    const c = (S.ov && S.ov.counts) || {};
+    const paused = (c.paused || 0) + (c.frozen || 0) + (c.pausing || 0);
+    const fail = (c.failed || 0) + (c.stopped || 0);
+    const items = [
+      { key:'running', cls:'run', label:'运行中', n:(c.running || 0) },
+      { key:'paused', cls:'pause', label:'已暂停', n:paused },
+      { key:'success', cls:'ok', label:'已完成', n:(c.success || 0) },
+      { key:'failed', cls:'bad', label:'失败/未完成', n:fail },
+    ];
+    $id('stats').innerHTML = items.map(it => `<button type="button" class="stat ${it.cls}${S.filter === it.key ? ' active' : ''}" data-filter="${it.key}"><b>${it.n}</b><span>${it.label}</span></button>`).join('');
+    $$('#stats .stat').forEach(el => el.addEventListener('click', () => { S.filter = (S.filter === el.dataset.filter && S.filter !== 'all') ? 'all' : el.dataset.filter; renderStats(); renderChips(); renderJobs(); }));
+  }
+  function renderChips() {
+    const opts = [['all','全部'],['running','运行中'],['paused','已暂停/冻结'],['failed','异常'],['success','已完成']];
+    $id('chips').innerHTML = opts.map(([k, label]) => `<button type="button" class="chip${S.filter === k ? ' on' : ''}" data-filter="${k}">${label}</button>`).join('');
+    $$('#chips .chip').forEach(el => el.addEventListener('click', () => { S.filter = el.dataset.filter; renderStats(); renderChips(); renderJobs(); }));
+  }
+  function jobMatches(j) {
+    const f = S.filter, st = j.status || '';
+    if (f === 'running' && !['running','pausing'].includes(st)) return false;
+    if (f === 'paused' && !['paused','frozen','pausing'].includes(st)) return false;
+    if (f === 'success' && st !== 'success') return false;
+    if (f === 'failed' && !['failed','stopped'].includes(st)) return false;
+    if (S.q && !(j.job || '').toLowerCase().includes(S.q)) return false;
+    return true;
+  }
+  function renderJobs() {
+    const list = ((S.ov && S.ov.jobs) || []).filter(jobMatches);
+    const box = $id('jobList');
+    if (!list.length) {
+      box.innerHTML = `<div class="empty"><b>${(S.ov && S.ov.jobs && S.ov.jobs.length) ? '没有符合条件的作业' : '项目里还没有作业'}</b>${(S.ov && S.ov.jobs && S.ov.jobs.length) ? '试试切换筛选条件或清空搜索词。' : '在电脑端启动或拷贝 Abaqus 作业后，这里会自动出现。'}</div>`;
+      return;
+    }
+    box.innerHTML = list.map(j => {
+      const st = j.status || 'stopped';
+      const tf = isNum(j.time_fraction) ? clamp01(j.time_fraction) : 0;
+      const metric = j.metric || {};
+      const ctrl = j.control || {};
+      const extra = ctrl.managed ? (ctrl.origin === 'external' ? '外部接管' : '受控') : (ctrl.external ? '外部作业' : '');
+      const force = isNum(metric.peak_force_N) ? nf(metric.peak_force_N, 1) + ' N' : '—';
+      const strain = j.strain_now != null ? pct(j.strain_now) : '—';
+      const inc = j.sta && j.sta.increment != null ? String(j.sta.increment) : '—';
+      const pid = j.active_pid || (j.control && j.control.pid) || null;
+      return `<article class="job s-${esc(st)}" data-job="${esc(j.job)}" role="button" tabindex="0">
+        <div class="job-top"><div class="job-name">${esc(j.job)}</div><span class="pill ${esc(st)}">${esc(STATUS[st] || st)}</span></div>
+        <div class="job-sub">${j.dir ? `<span class="badge">${esc(j.dir)}</span>` : ''}${extra ? `<span class="badge">${esc(extra)}</span>` : ''}${j.has_odb ? '<span class="badge odb">ODB</span>' : ''}${pid ? `<span>PID ${esc(pid)}</span>` : ''}</div>
+        <div class="progress"><div class="progress-head"><span>仿真进度</span><b>${isNum(j.time_fraction) ? Math.round(clamp01(j.time_fraction) * 100) + '%' : '—'}</b></div><div class="track"><i style="width:${(tf * 100).toFixed(1)}%"></i></div></div>
+        <div class="job-metrics">
+          <div class="jm"><span>当前名义应变</span><b>${strain}</b></div>
+          <div class="jm"><span>峰值载荷</span><b>${force}</b></div>
+          <div class="jm"><span>增量步</span><b>${esc(inc)}</b></div>
+        </div>
+        <div class="job-foot"><span>${j.sta && j.sta.last_write ? 'STA ' + esc(j.sta.last_write) : '暂无 STA 记录'}</span><span>查看详情 ›</span></div>
+      </article>`;
+    }).join('');
+    $$('#jobList .job').forEach(el => {
+      const open = () => openDetail(el.dataset.job);
+      el.addEventListener('click', open);
+      el.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); } });
+    });
+  }
+
+  function findJob(name) { return ((S.ov && S.ov.jobs) || []).find(j => j.job === name) || null; }
+  function openDetail(jobName) {
+    const j = findJob(jobName); if (!j) return;
+    S.detail = j; S.ddata = null; S.tab = 'overview'; S.detailToken++;
+    $id('sheetTitle').textContent = j.job;
+    $id('sheetSub').textContent = (STATUS[j.status] || j.status) + (j.dir ? ' · ' + j.dir : '');
+    $id('sheetBody').innerHTML = '<div class="loading"><span class="spin"></span>正在读取作业详情…</div>';
+    const mask = $id('sheetMask'); mask.classList.add('show'); mask.setAttribute('aria-hidden', 'false'); document.body.classList.add('lock');
+    syncTabs(); loadDetail(S.detailToken);
+  }
+  function closeDetail() {
+    const mask = $id('sheetMask'); mask.classList.remove('show'); mask.setAttribute('aria-hidden', 'true'); document.body.classList.remove('lock');
+    S.detail = null; S.ddata = null; S.detailToken++;
+  }
+  function syncTabs() { $$('.tab').forEach(t => t.classList.toggle('on', t.dataset.tab === S.tab)); }
+  async function loadDetail(token) {
+    if (!S.detail) return;
+    const j = S.detail, my = token != null ? token : ++S.detailToken;
+    try {
+      const d = await api(`/api/job?project=${encodeURIComponent(S.pid)}&job=${encodeURIComponent(j.job)}&dir=${encodeURIComponent(j.dir || '')}`);
+      if (my !== S.detailToken || !S.detail) return;
+      S.ddata = d; S.detail = Object.assign({}, j, { status:d.status || j.status });
+      $id('sheetTitle').textContent = d.job || j.job;
+      $id('sheetSub').textContent = (STATUS[d.status] || d.status || '') + (d.dir ? ' · ' + d.dir : '');
+      renderSheet();
+    } catch (e) {
+      if (my !== S.detailToken) return;
+      $id('sheetBody').innerHTML = `<div class="empty"><b>读取详情失败</b>${esc(e.message)}</div>`;
+    }
+  }
+  function renderSheet() {
+    if (!S.detail) return;
+    syncTabs();
+    const d = S.ddata, body = $id('sheetBody');
+    if (!d) { body.innerHTML = '<div class="loading"><span class="spin"></span>正在读取作业详情…</div>'; return; }
+    if (S.tab === 'overview') { body.innerHTML = overviewHtml(d); bindActions(); }
+    else if (S.tab === 'control') { body.innerHTML = controlHtml(d); bindActions(); }
+    else { body.innerHTML = curveHtml(d); bindActions(); }
+    body.scrollTop = 0;
+  }
+  function tile(label, val) { return `<div class="tile"><span>${esc(label)}</span><b>${val == null || val === '' ? '—' : esc(val)}</b></div>`; }
+  function metricList(d) {
+    const m = Object.assign({}, (d.metric || {}), (d.builtin && d.builtin.metrics) || {});
+    const defs = [
+      ['peak_force_N','峰值载荷','N',1], ['peak_stress_MPa','峰值应力','MPa',2], ['final_ea_J','末态 EA','J',3],
+      ['SEA_J_per_g','比吸能 SEA','J/g',3], ['max_ke_ie_after_3pct','3% 后 KE/IE','%',2],
+      ['nu_yx_final','ν_yx','',3], ['nu_yz_final','ν_yz','',3]
+    ];
+    const out = [];
+    for (const [k, label, unit, dec] of defs) {
+      if (!isNum(m[k])) continue;
+      let v = m[k];
+      if (k === 'max_ke_ie_after_3pct') v = v * 100;
+      out.push(`<span class="mchip">${label}<b>${nf(v, dec)}${unit ? ' ' + unit : ''}</b></span>`);
+    }
+    return out.join('');
+  }
+  function overviewHtml(d) {
+    const st = d.sta || {};
+    const inp = d.inp || {};
+    const ctrl = d.control || {};
+    const metric = d.metric || {};
+    const tiles = [
+      tile('状态', (STATUS[d.status] || d.status || '—') + (ctrl.origin === 'external' ? ' · 外部接管' : '')),
+      tile('时间进度', isNum(d.time_fraction) ? (clamp01(d.time_fraction) * 100).toFixed(2) + '%' : '—'),
+      tile('当前名义应变', d.strain_now != null ? pct(d.strain_now) : '—'),
+      tile('峰值载荷', isNum(metric.peak_force_N) ? nf(metric.peak_force_N, 2) + ' N' : (isNum(d.builtin && d.builtin.metrics && d.builtin.metrics.peak_force_N) ? nf(d.builtin.metrics.peak_force_N, 2) + ' N' : '—')),
+      tile('当前分析时间', isNum(st.step_time_s) ? nf(st.step_time_s, 6) + ' s' : '—'),
+      tile('墙钟时间', st.wall_time || (isNum(st.wall_seconds) ? nf(st.wall_seconds, 0) + ' s' : '—')),
+      tile('增量步', st.increment != null ? String(st.increment) : '—'),
+      tile('预计剩余', isNum(d.eta_seconds) ? fmtDur(d.eta_seconds) : '—'),
+      tile('稳定步长', isNum(st.dt_s) ? Number(st.dt_s).toExponential(2) + ' s' : '—'),
+      tile('PID', d.active_pid || ctrl.pid || '—'),
+      tile('求解器', (ctrl.solver || '—').toUpperCase()),
+      tile('模型高度 H0', isNum(inp.height_mm) ? nf(inp.height_mm, 3) + ' mm' : (isNum(d.h0_mm) ? nf(d.h0_mm, 3) + ' mm' : '—')),
+    ].join('');
+    const actions = (d.status === 'paused' && ctrl.can_resume) ? `<div class="actions"><button class="btn primary" data-action="resume_direct">▶ 直接继续（沿用原参数）</button></div><div class="note">在手机上继续会沿用暂停前的 cpus/domains 与 CPU 绑定；需要修改核数请到电脑端「调整参数并继续」。</div>` : '';
+    const chips = metricList(d);
+    return `<div class="sec-title">运行概览</div><div class="grid2">${tiles}</div>${chips ? `<div class="sec-title">关键指标</div><div class="metric-chips">${chips}</div>` : ''}${actions}`;
+  }
+  function fmtDur(sec) {
+    if (!isNum(sec) || sec < 0) return '—';
+    sec = Math.round(sec);
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    return h ? `${h}h ${m}m` : (m ? `${m}m ${s}s` : `${s}s`);
+  }
+  function kv(label, val) { return `<div class="kv"><span>${esc(label)}</span><b>${val == null || val === '' ? '—' : val}</b></div>`; }
+  function controlHtml(d) {
+    const c = d.control || {};
+    const st = c.state || '';
+    const dis = S.busy ? ' disabled' : '';
+    let actions = '', info = '', note = '';
+    if (c.managed) {
+      const o = c.options || {};
+      info += kv('任务来源', c.origin === 'external' ? '外部作业（已接管）' : '工作台启动的受控副本');
+      info += kv('当前状态', CTRL_STATE[st] || st || '—');
+      info += kv('求解器 / 重启动写出', (c.solver || '—').toUpperCase() + ' / ' + (c.restart_write ? 'ON' : 'OFF'));
+      info += kv('cpus / domains', `${o.cpus != null ? o.cpus : '—'} 核 / ${o.domains != null ? o.domains : '—'} 域`);
+      info += kv('CPU 绑定', c.affinity_label || o.affinity_label || '自动（不绑定）');
+      if (c.pid) info += kv('PID', String(c.pid));
+      if (c.restart_count) info += kv('断点数量', String(c.restart_count));
+      if (c.last_checkpoint) info += kv('最近断点', `#${c.last_checkpoint.number} @ t=${c.last_checkpoint.time_s} s`);
+      if (c.freeze_count) info += kv('冻结次数', String(c.freeze_count));
+      if (c.resume_count) info += kv('续算次数', String(c.resume_count));
+      if (c.last_error) note += `<div class="note warn">最近错误：${esc(c.last_error)}</div>`;
+      if (st === 'running' && c.origin !== 'external' && c.can_pause) actions += `<button class="btn warnbtn" data-action="pause"${dis}>⏸ 暂停并保存断点</button>`;
+      if (st === 'running' && c.external && c.can_pause) actions += `<button class="btn warnbtn" data-action="pause"${dis}>⏸ 暂停并保存断点</button>`;
+      if (st === 'running' && c.origin === 'external' && c.can_freeze) actions += `<button class="btn ghost" data-action="freeze"${dis}>❄ 冻结进程（保留内存）</button>`;
+      if (st === 'frozen' && c.can_unfreeze) actions += `<button class="btn primary" data-action="unfreeze"${dis}>▶ 解冻并继续（原进程）</button>`;
+      if (st === 'frozen') note += `<div class="note warn">已冻结：CPU 已释放，但 Abaqus 进程与内存仍保留，不是磁盘断点；请勿关闭电脑或手动结束进程。解冻会恢复原进程继续计算。</div>`;
+      if (st === 'paused') {
+        if (c.can_resume) actions += `<button class="btn primary" data-action="resume_direct"${dis}>▶ 直接继续（沿用原参数）</button>`;
+        else note += `<div class="note warn">${esc(c.pause_reason || '断点文件不完整，暂时无法恢复；请检查运行目录')}</div>`;
+        actions += `<div class="note">续算调用 abaqus recover，从最近断点继续；cpus/domains 不能高于暂停前，parallel/mp_mode 需保持原值。需要调整核数或绑定请到电脑端操作。</div>`;
+      }
+      if (st === 'pausing') note += `<div class="note warn">正在等待下一个断点保存点写入磁盘，然后让 Abaqus 正常退出；请稍候，页面会自动刷新。</div>`;
+      if (st === 'completed') note += `<div class="note">作业已完成，可返回列表查看其他作业。</div>`;
+      if (c.pause_reason && st !== 'paused') note += `<div class="note warn">${esc(c.pause_reason)}</div>`;
+      const hist = (c.history || []).slice(-5).reverse();
+      if (hist.length) info += `<div class="sec-title">最近操作</div><ul class="hist">${hist.map(h => `<li><b>${esc((h.at || '').replace('T', ' ').slice(5, 19))}</b><span>${esc(h.message || h.action || '')}</span></li>`).join('')}</ul>`;
+    } else if (c.external_info) {
+      const e = c.external_info || {};
+      info += kv('任务来源', '外部启动的作业（未接管，默认只读）');
+      info += kv('当前状态', e.running ? '运行中' : (e.sta_success ? '已完成' : '已停止'));
+      info += kv('求解器', (e.solver || '—').toUpperCase());
+      info += kv('重启动写出', e.restart_write ? 'ON（可保存磁盘断点）' : 'OFF（仅可冻结内存）');
+      info += kv('断点数量', String(e.restart_count != null ? e.restart_count : 0));
+      if (e.last_checkpoint) info += kv('最近断点', `#${e.last_checkpoint.number} @ t=${e.last_checkpoint.time_s} s`);
+      if (e.pid) info += kv('PID', String(e.pid));
+      if (e.running) {
+        if (e.can_freeze) actions += `<button class="btn ghost" data-action="freeze"${dis}>❄ 冻结进程（保留内存）</button>`;
+        if (e.can_adopt_pause) actions += `<button class="btn warnbtn" data-action="adopt_pause"${dis}>⏸ 接管并安全暂停（保存断点）</button>`;
+        note += `<div class="note">外部作业默认只读，只有点击下方按钮才会向它发送 Abaqus 控制命令。冻结会释放 CPU 但保留内存；安全暂停会等待下一个断点落盘后正常退出。</div>`;
+      } else if (e.can_adopt_resume) {
+        actions += `<button class="btn primary" data-action="adopt_paused"${dis}>▶ 接管断点并继续</button>`;
+        note += `<div class="note">检测到有效重启动文件与断点，可接管为「已暂停」后从断点 recover 继续；建议随后在电脑端按需调整绑定/优先级。</div>`;
+      } else if (!e.sta_success) {
+        note += `<div class="note warn">${esc(e.pause_block_reason || '该外部作业当前无法从中间继续')}</div>`;
+      }
+      if (e.pause_block_reason && e.running && !e.can_adopt_pause) note += `<div class="note warn">${esc(e.pause_block_reason)}</div>`;
+    } else {
+      info += kv('当前状态', CTRL_STATE[st] || st || '无控制记录');
+      note += `<div class="note">该作业没有可用的任务控制记录。</div>`;
+    }
+    return `<div class="sec-title">任务控制</div><div style="border:1px solid rgba(132,178,255,.13);background:rgba(255,255,255,.025);border-radius:12px;padding:4px 10px">${info}</div>${actions ? `<div class="actions">${actions}</div>` : ''}${note}`;
+  }
+  function curveHtml(d) {
+    const b = d.builtin || {};
+    const chart = b.chart || {};
+    const svg = chart.svg || (chart.key && b.chart && b.chart.svg) || '';
+    const chips = metricList(d);
+    let html = '';
+    if (b.available && svg) {
+      html += `<div class="sec-title">内置反力曲线预览</div><div class="chartbox">${svg}</div>`;
+      html += `<div class="chartcap">${esc(chart.title || b.source_label || '力—名义应变曲线')}${b.row_count ? ' · ' + b.row_count + ' 个数据点' : ''}<br>预览由电脑端实时解析 CSV 后在内存中生成，不落盘。</div>`;
+    } else {
+      html += `<div class="sec-title">反力曲线预览</div><div class="empty" style="padding:26px 14px"><b>暂无可预览的曲线数据</b>${esc(b.error || '该作业目录里还没有历史/反力 CSV，或数据尚未生成；可在电脑端「导出数据」查看可用的图表与动图。')}</div>`;
+    }
+    if (chips) html += `<div class="sec-title">关键指标</div><div class="metric-chips">${chips}</div>`;
+    html += `<div class="note">手机版只展示内置反力曲线与关键指标预览；完整的 18 类图表、曲线动图和 Abaqus 真实云图动图请在电脑端工作台查看。</div>`;
+    return html;
+  }
+  function bindActions() {
+    $$('#sheetBody [data-action]').forEach(btn => btn.addEventListener('click', () => runAction(btn.dataset.action)));
+  }
+  async function runAction(action) {
+    if (S.busy || !S.detail) return;
+    const job = S.detail.job, dir = S.detail.dir || '';
+    const labels = { pause:'暂停作业（等待下一个断点落盘后退出）', resume_direct:'从最近断点继续作业', freeze:'冻结外部作业进程（保留内存）', unfreeze:'解冻并继续外部作业', adopt_pause:'接管外部作业并安全暂停（保存断点）', adopt_paused:'接管外部作业断点并继续' };
+    if (!confirm((labels[action] || action) + '？')) return;
+    S.busy = true; renderSheet();
+    try {
+      let r = null;
+      if (action === 'pause') r = await api('/api/sim/pause', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ project:S.pid, job }) });
+      else if (action === 'resume_direct') r = await api('/api/sim/resume', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ project:S.pid, job, options:{} }) });
+      else if (['freeze','unfreeze','adopt_pause','adopt_paused'].includes(action)) r = await api('/api/sim/external', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ project:S.pid, job, dir, action }) });
+      toast('操作已提交，正在刷新状态…');
+      await new Promise(res => setTimeout(res, 450));
+      await loadDetail(); await loadOverview(true);
+    } catch (e) {
+      toast(e.message || '操作失败', true);
+    } finally { S.busy = false; if (S.detail) renderSheet(); }
+  }
+
+  function bindGlobal() {
+    $id('projSel').addEventListener('change', ev => { S.pid = ev.target.value; try { localStorage.setItem('jjj_mobile_pid', S.pid); } catch (e) {} S.ov = null; S.filter = 'all'; S.q = ''; $id('q').value = ''; $id('jobList').innerHTML = '<div class="loading"><span class="spin"></span>正在切换项目…</div>'; loadOverview(); });
+    $id('refreshBtn').addEventListener('click', () => { if (S.detail) { loadDetail(); loadOverview(true); } else loadOverview(); });
+    $id('q').addEventListener('input', ev => { S.q = ev.target.value.trim().toLowerCase(); renderJobs(); });
+    $id('sheetClose').addEventListener('click', closeDetail);
+    $id('sheetMask').addEventListener('click', ev => { if (ev.target === $id('sheetMask')) closeDetail(); });
+    $$('.tab').forEach(t => t.addEventListener('click', () => { S.tab = t.dataset.tab; if (S.ddata) renderSheet(); else syncTabs(); }));
+    document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && S.detail) closeDetail(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { loadOverview(true); if (S.detail) loadDetail(); } });
+  }
+
+  async function boot() {
+    try { S.pid = localStorage.getItem('jjj_mobile_pid') || ''; } catch (e) {}
+    bindGlobal();
+    try { await loadProjects(); await loadOverview(); } catch (e) { setConn(false, '连接失败：' + e.message); $id('jobList').innerHTML = `<div class="empty"><b>无法连接电脑工作台</b>${esc(e.message)}<br><span style="font-size:11px">请确认电脑端 JJJieWQD-Cltrl 正在运行，并且手机与电脑连接同一局域网</span></div>`; }
+    S.timer = setInterval(() => {
+      if (document.hidden || S.busy) return;
+      if (S.detail) { loadDetail(); loadOverview(true); } else loadOverview(true);
+    }, 6000);
+  }
+  boot();
+})();
+</script>
+</body>
+</html>

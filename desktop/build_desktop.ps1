@@ -55,6 +55,7 @@ if ($LASTEXITCODE -ne 0) { throw "Icon generation failed with exit code $LASTEXI
   --hidden-import PIL.PngImagePlugin `
   --collect-all webview `
   --add-data "$(Join-Path $root 'index.html');." `
+  --add-data "$(Join-Path $root 'mobile.html');." `
   --add-data "$(Join-Path $root 'abaqus_cloud_export.py');." `
   --add-data "$(Join-Path $desktop 'app.ico');." `
   --distpath $DistDir `

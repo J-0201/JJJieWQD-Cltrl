@@ -4,7 +4,7 @@
 
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Web-3a7bd5)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-0.6.1-ff9f43)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.7.0-ff9f43)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-36d399)](LICENSE)
 
 中文说明请见 [README.md](README.md)。
@@ -32,6 +32,12 @@
 | Live GIF preview | Raw GIF artefact preview |
 | --- | --- |
 | ![Animation preview](docs/screenshots/animation-preview.png) | ![Raw media preview](docs/screenshots/raw-media-preview.png) |
+
+## Mobile web companion
+
+- Click **📱 手机版** in the desktop sidebar and press **开启局域网访问** to start a temporary LAN listener (free port starting at `8765+1`, override with `RHFP_MOBILE_PORT`) and copy the shown URL such as `http://192.168.1.20:8766/m` into a phone browser on the same Wi-Fi/LAN.
+- The phone page lists projects and jobs with live progress, opens a bottom-sheet job detail with overview/control/force-curve tabs, and can pause/resume controlled jobs or freeze/adopt external jobs through the same server-side checks. Abaqus still runs on the PC.
+- LAN access is opt-in and stops when the desktop app exits; the default bind is still `127.0.0.1`. Only enable it on a trusted network. CLI users can run `python server.py --lan`.
 
 ## Simulation job control
 

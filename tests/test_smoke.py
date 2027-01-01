@@ -184,10 +184,41 @@ class HttpSmokeTests(unittest.TestCase):
     def test_health_and_catalog(self):
         health = self._get_json("/api/health")
         self.assertTrue(health.get("ok"))
-        self.assertEqual(health.get("version"), "0.6.1")
+        self.assertEqual(health.get("version"), "0.7.0")
         catalog = self._get_json("/api/export/catalog?project=demo_project")
         self.assertEqual(catalog["counts"]["charts"], 67)
         self.assertEqual(catalog["counts"]["animations"], 16)
+
+    def test_mobile_companion_and_lan_toggle(self):
+        import urllib.request
+
+        def post(path):
+            req = urllib.request.Request(
+                self.base + path, data=b"{}",
+                headers={"Content-Type": "application/json"}, method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+
+        with urllib.request.urlopen(self.base + "/m", timeout=20) as resp:
+            html = resp.read().decode("utf-8")
+        self.assertIn("手机版", html)
+        self.assertIn("JJJieWQD-Cltrl", html)
+        net = self._get_json("/api/network")
+        self.assertTrue(net.get("ok"))
+        self.assertFalse(net.get("lan_enabled"))
+        started = post("/api/mobile/lan/start")
+        try:
+            self.assertTrue(started.get("lan_enabled"))
+            lan_port = started.get("lan_port")
+            self.assertTrue(lan_port)
+            with urllib.request.urlopen(f"http://127.0.0.1:{lan_port}/m", timeout=20) as resp:
+                self.assertEqual(resp.status, 200)
+                lan_html = resp.read().decode("utf-8")
+            self.assertIn("手机版", lan_html)
+        finally:
+            stopped = post("/api/mobile/lan/stop")
+        self.assertFalse(stopped.get("lan_enabled"))
 
     def test_preview_and_streaming_asset(self):
         from urllib.parse import urlencode
@@ -427,7 +458,7 @@ class DesktopHelperTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("desktop_app", ROOT / "desktop" / "desktop_app.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        self.assertEqual(mod.APP_VERSION, "0.6.1")
+        self.assertEqual(mod.APP_VERSION, "0.7.0")
         self.assertEqual(mod._safe_save_filename(r"..\evil/name.svg"), "name.svg")
         self.assertEqual(mod._safe_save_filename(""), "JJJieWQD-Cltrl_export.bin")
         self.assertEqual(mod._safe_save_filename('a<b>c:d"e|f?g*h'), "abcdefgh")

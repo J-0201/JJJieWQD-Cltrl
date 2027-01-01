@@ -4,6 +4,22 @@ All notable changes to JJJieWQD-Cltrl are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.0] - 2027-01-01
+
+### Added
+
+- **手机版（移动端控制台，`/m`）**：同一局域网下用手机浏览器查看项目与作业列表、进度/应变/峰值载荷、作业详情、内置反力曲线与关键指标，并可直接控制作业：
+  - 受控副本：暂停并保存断点、直接 `recover` 继续；已冻结外部作业解冻继续；
+  - 外部作业：冻结/解冻、接管并安全暂停（保存断点）、接管已有断点继续；按钮与桌面端同一套安全校验。
+  - 手机端页面采用底部抽屉与卡片布局，适配 390px 手机竖屏；不加载大数组，不写预览文件，页面隐藏时停止自动刷新以省电省流量。
+- **一键局域网访问（显式开启）**：桌面端侧栏新增「📱 手机版」入口，可一键开启/关闭一个临时局域网监听端口并列出手机访问地址（点击复制）；关闭电脑端应用后自动停止，默认仍只监听 `127.0.0.1`，不会自动暴露局域网。设置 `RHFP_MOBILE_PORT` 可指定手机访问端口，`FEA_CONSOLE_HOST=0.0.0.0` 或 `python server.py --lan` 可直接以局域网模式启动。
+- 新增 `GET /api/network`、`POST /api/mobile/lan/start|stop`、`GET /m`；冒烟测试新增手机端页面与局域网开关用例。
+
+### Changed
+
+- 桌面端构建脚本把 `mobile.html` 一并打包进单文件 exe；手机版页面复用现有只读 API、任务控制 API 与预览内存服务。
+- 版本升至 `0.7.0`。
+
 ## [0.6.1] - 2027-01-01
 
 ### Added

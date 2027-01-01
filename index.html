@@ -681,6 +681,11 @@ pre.log{background:#050c18;border:1px solid var(--line);border-radius:11px;paddi
       <div class="readonly-row"><span class="side-dot" id="sideDot"></span><span>原有作业只读 · 仅管理工作台启动的受控任务</span></div>
       <div id="sideDisks"></div>
     </div>
+    <button type="button" class="feedback-entry" id="mobileEntryBtn" title="手机版 · 同一 Wi-Fi 用手机浏览器查看/控制">
+      <span class="fb-ico">📱</span>
+      <span class="fb-text"><b>手机版</b><small>局域网访问 · 手机控制</small></span>
+      <span class="fb-go" aria-hidden="true">↗</span>
+    </button>
     <button type="button" class="feedback-entry" id="feedbackBtn" title="意见反馈 · 2381845510@qq.com">
       <span class="fb-ico">✉</span>
       <span class="fb-text"><b>意见反馈</b><small>2381845510@qq.com</small></span>
@@ -944,6 +949,25 @@ pre.log{background:#050c18;border:1px solid var(--line);border-radius:11px;paddi
         <button type="button" class="btn ghost" id="feedbackCopyBtn">复制邮箱</button>
         <a class="btn primary fb-mailto" id="feedbackMailBtn" href="mailto:2381845510@qq.com?subject=JJJieWQD-Cltrl%20%E6%84%8F%E8%A7%81%E5%8F%8D%E9%A6%88">写邮件反馈 ↗</a>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== 手机版访问 ===== -->
+<div class="mask" id="mobileMask">
+  <div class="modal small" role="dialog" aria-modal="true" aria-label="手机版访问">
+    <div class="modal-head">
+      <div><h3>📱 手机版访问</h3><div class="modal-sub">手机浏览器连接电脑上的本机工作台，查看进度并控制受控/外部作业。</div></div>
+      <button type="button" class="icon-close" id="closeMobileBtn" title="关闭" aria-label="关闭手机版访问">×</button>
+    </div>
+    <div class="form-body">
+      <div class="sim-note" id="mobileNote">正在检查网络状态…</div>
+      <div class="sim-preview-line" id="mobileUrls"></div>
+      <div class="form-foot">
+        <button type="button" class="btn ghost" id="mobileOpenLocalBtn">在电脑上看看手机版</button>
+        <button type="button" class="btn primary" id="mobileToggleBtn">开启局域网访问</button>
+      </div>
+      <div class="fb-tips">Abaqus 求解仍在电脑上运行；手机端只是监控与控制面板。开启局域网访问后，同一 Wi-Fi/局域网内的设备都能打开该地址，请仅在可信网络使用；关闭电脑端应用后访问自动停止。</div>
     </div>
   </div>
 </div>
@@ -2550,6 +2574,50 @@ function closeFeedback(){$('#feedbackMask').classList.remove('show')}
 $('#feedbackBtn').onclick=openFeedback;
 $('#closeFeedbackBtn').onclick=closeFeedback;
 $('#feedbackMask').onclick=e=>{if(e.target.id==='feedbackMask')closeFeedback()};
+// ===== 手机版访问 =====
+async function mobileFetch(path,method){
+  const r=await fetch(path,{method:method||'GET',headers:{'Content-Type':'application/json'},cache:'no-store'});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok||j.error||j.ok===false)throw new Error(j.error||('HTTP '+r.status));
+  return j;
+}
+let mobileNetState=null;
+function renderMobileNet(){
+  const d=mobileNetState;if(!d)return;
+  const note=$('#mobileNote');note.className='sim-note'+(d.lan_enabled?'':'');
+  note.textContent=d.note||'';
+  const box=$('#mobileUrls');
+  if(d.lan_enabled&&(d.mobile_urls||[]).length){
+    box.innerHTML='<span style="font-size:11px;color:var(--muted)">点击复制手机访问地址：</span>'+d.mobile_urls.map(u=>`<button type="button" class="chip" data-copy="${u}" title="复制手机访问地址">${u}</button>`).join('');
+  }else if(d.lan_enabled&&!(d.mobile_urls||[]).length){
+    box.innerHTML='<div class="sim-note">未检测到局域网 IPv4 地址，请确认电脑已连接 Wi-Fi/有线网络后重试。</div>';
+  }else{
+    box.innerHTML='<div class="sim-note">当前仅本机可访问（127.0.0.1）；需要手机访问请点击下方「开启局域网访问」。</div>';
+  }
+  const btn=$('#mobileToggleBtn');btn.textContent=d.lan_enabled?'关闭局域网访问':'开启局域网访问';btn.className='btn '+(d.lan_enabled?'ghost':'primary');
+}
+async function refreshMobileNet(){
+  try{mobileNetState=await mobileFetch('/api/network');renderMobileNet()}
+  catch(e){$('#mobileNote').className='sim-note warn';$('#mobileNote').textContent='读取网络状态失败：'+e.message;$('#mobileUrls').innerHTML=''}
+}
+function openMobileModal(){$('#mobileMask').classList.add('show');$('#mobileNote').className='sim-note';$('#mobileNote').textContent='正在检查网络状态…';$('#mobileUrls').innerHTML='';refreshMobileNet()}
+function closeMobileModal(){$('#mobileMask').classList.remove('show')}
+$('#mobileEntryBtn').onclick=openMobileModal;
+$('#closeMobileBtn').onclick=closeMobileModal;
+$('#mobileMask').onclick=e=>{if(e.target.id==='mobileMask')closeMobileModal()};
+$('#mobileToggleBtn').onclick=async()=>{
+  if(!mobileNetState)return;const btn=$('#mobileToggleBtn');btn.disabled=true;
+  try{
+    const d=await mobileFetch(mobileNetState.lan_enabled?'/api/mobile/lan/stop':'/api/mobile/lan/start','POST');
+    mobileNetState=d;renderMobileNet();toast(d.lan_enabled?'手机访问已开启：手机与电脑连同一 Wi-Fi 后打开上方地址':'手机访问已关闭');
+  }catch(e){toast('操作失败：'+e.message,true)}
+  finally{btn.disabled=false}
+};
+$('#mobileOpenLocalBtn').onclick=()=>{const d=mobileNetState;const url=(d&&d.local_mobile_url)||'/m';window.open(url,'_blank','noopener')};
+$('#mobileUrls').onclick=async e=>{
+  const u=e.target&&e.target.dataset&&e.target.dataset.copy;if(!u)return;
+  try{await navigator.clipboard.writeText(u);toast('已复制手机访问地址：'+u)}catch(_){toast('请手动复制地址：'+u)}
+};
 $('#feedbackCopyBtn').onclick=async()=>{
   const mail='2381845510@qq.com';
   try{await navigator.clipboard.writeText(mail);toast('已复制反馈邮箱：'+mail)}catch(err){

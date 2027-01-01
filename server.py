@@ -20,6 +20,7 @@ import os
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -50,6 +51,7 @@ else:
 APP_HOME = Path(os.environ.get("FEA_CONSOLE_HOME") or Path(__file__).resolve().parent)
 ROOT = APP_HOME
 INDEX_FILE = Path(os.environ.get("FEA_CONSOLE_INDEX") or (ROOT / "index.html"))
+MOBILE_FILE = Path(os.environ.get("FEA_CONSOLE_MOBILE") or (ROOT / "mobile.html"))
 CONFIG_FILE = Path(os.environ.get("FEA_CONSOLE_CONFIG") or (ROOT / "projects.json"))
 DEFAULT_PROJECT_PATH = (
     os.environ.get("ABAQUS_PROJECT_DIR")
@@ -75,8 +77,11 @@ def _detect_abaqus_cmd() -> Path:
 
 
 ABAQUS_CMD = _detect_abaqus_cmd()
-HOST = "127.0.0.1"
+HOST = os.environ.get("FEA_CONSOLE_HOST") or "127.0.0.1"
 PORT = int(os.environ.get("RHFP_CONSOLE_PORT", "8765"))
+_MOBILE_LOCK = threading.RLock()
+_MOBILE_HTTPD = None
+_MOBILE_THREAD = None
 H0_DEFAULT = 6.1
 TARGET_STRAIN_DEFAULT = 0.10
 
@@ -2717,7 +2722,7 @@ def export_preview(project: dict, job_name: str = "", rel_dir: str = "", item: s
 # ---------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "JJJieWQD-Cltrl/0.6.1"
+    server_version = "JJJieWQD-Cltrl/0.7.0"
 
     def log_message(self, fmt, *args):
         stream = sys.stderr
@@ -2937,7 +2942,11 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
         try:
             if path == "/api/health":
-                self.send_json({"ok": True, "time": now_iso(), "version": "0.6.1"})
+                self.send_json({"ok": True, "time": now_iso(), "version": "0.7.0"})
+                return
+            if path == "/api/network":
+                addr = getattr(self.server, "server_address", (HOST, PORT))
+                self.send_json(mobile_lan_status(str(addr[0]), int(addr[1])))
                 return
             if path == "/api/system":
                 self.send_json(system_status())
@@ -3117,6 +3126,12 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/" or path == "/index.html":
                 self.send_bytes(INDEX_FILE.read_bytes(), "text/html; charset=utf-8")
                 return
+            if path in ("/m", "/m/", "/mobile", "/mobile.html"):
+                if not MOBILE_FILE.exists():
+                    self.send_json({"error": "mobile.html missing"}, 404)
+                    return
+                self.send_bytes(MOBILE_FILE.read_bytes(), "text/html; charset=utf-8")
+                return
             self.send_json({"error": "not found"}, 404)
         except FileNotFoundError as exc:
             self.send_json({"error": str(exc)}, 404)
@@ -3127,6 +3142,14 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         try:
             payload = self.read_json() if int(self.headers.get("Content-Length") or 0) else {}
+            if parsed.path == "/api/mobile/lan/start":
+                addr = getattr(self.server, "server_address", (HOST, PORT))
+                self.send_json(start_mobile_lan(str(addr[0]), int(addr[1])))
+                return
+            if parsed.path == "/api/mobile/lan/stop":
+                addr = getattr(self.server, "server_address", (HOST, PORT))
+                self.send_json(stop_mobile_lan(str(addr[0]), int(addr[1])))
+                return
             if parsed.path == "/api/sim/external":
                 if run_control is None:
                     raise ValueError("任务控制模块未加载")
@@ -3278,27 +3301,164 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"ok": False, "error": repr(exc)}, 500)
 
 
+def _lan_ipv4_addresses() -> list[str]:
+    """Best-effort list of non-loopback IPv4 addresses on this computer."""
+    found: list[str] = []
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            if ip and not ip.startswith("127.") and not ip.startswith("169.254."):
+                found.append(ip)
+        finally:
+            s.close()
+    except Exception:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = str(info[4][0])
+            if ip and not ip.startswith("127.") and not ip.startswith("169.254.") and ip not in found:
+                found.append(ip)
+    except Exception:
+        pass
+    def _rank(ip: str) -> int:
+        if ip.startswith("192.168."):
+            return 0
+        if ip.startswith("10."):
+            return 1
+        if ip.startswith("172."):
+            return 2
+        return 3
+    found.sort(key=_rank)
+    return found
+
+
+def _is_lan_bind(host: str) -> bool:
+    h = str(host or "").strip().lower()
+    return h in ("0.0.0.0", "::", "") or h not in ("127.0.0.1", "localhost", "::1")
+
+
+def mobile_lan_status(bound_host: str = "127.0.0.1", bound_port: int | None = None) -> dict:
+    """Describe whether the phone web UI is reachable over the local network."""
+    port = int(bound_port or PORT)
+    primary_lan = _is_lan_bind(bound_host)
+    with _MOBILE_LOCK:
+        lan_port = None
+        if primary_lan:
+            lan_port = port
+        elif _MOBILE_HTTPD is not None:
+            try:
+                lan_port = int(_MOBILE_HTTPD.server_address[1])
+            except Exception:
+                lan_port = None
+    ips = _lan_ipv4_addresses()
+    enabled = lan_port is not None
+    urls = [f"http://{ip}:{lan_port}/m" for ip in ips] if enabled else []
+    return {
+        "ok": True,
+        "lan_enabled": enabled,
+        "bound_host": str(bound_host or ""),
+        "bound_port": port,
+        "lan_port": lan_port,
+        "ips": ips,
+        "mobile_urls": urls,
+        "local_mobile_url": f"http://127.0.0.1:{lan_port}/m" if enabled else f"http://127.0.0.1:{port}/m",
+        "note": (
+            "手机与电脑连接同一 Wi-Fi/局域网后，用手机浏览器打开上方地址；Abaqus 仍在电脑上运行。"
+            if enabled else
+            "手机访问未开启：点击下方按钮开启后，手机与电脑连接同一 Wi-Fi/局域网即可访问；仅在可信网络使用。"
+        ),
+    }
+
+
+def start_mobile_lan(bound_host: str = "127.0.0.1", bound_port: int | None = None) -> dict:
+    """Start an explicit opt-in LAN listener for the mobile web companion."""
+    global _MOBILE_HTTPD, _MOBILE_THREAD
+    port = int(bound_port or PORT)
+    if _is_lan_bind(bound_host):
+        return mobile_lan_status(bound_host, port)
+    with _MOBILE_LOCK:
+        if _MOBILE_HTTPD is not None:
+            return mobile_lan_status(bound_host, port)
+        candidates = []
+        base = int(os.environ.get("RHFP_MOBILE_PORT") or (port + 1))
+        candidates.append(base)
+        candidates.extend(p for p in range(base + 1, base + 12))
+        candidates.append(0)  # let the OS pick a free port as last resort
+        last_error = None
+        for p in candidates:
+            try:
+                httpd = ThreadingHTTPServer(("0.0.0.0", p), Handler)
+            except OSError as exc:
+                last_error = exc
+                continue
+            httpd.daemon_threads = True
+            thread = threading.Thread(target=httpd.serve_forever, name="fea-console-mobile", daemon=True)
+            thread.start()
+            _MOBILE_HTTPD = httpd
+            _MOBILE_THREAD = thread
+            return mobile_lan_status(bound_host, port)
+        raise OSError(f"无法启动手机访问端口：{last_error}")
+
+
+def stop_mobile_lan(bound_host: str = "127.0.0.1", bound_port: int | None = None) -> dict:
+    global _MOBILE_HTTPD, _MOBILE_THREAD
+    with _MOBILE_LOCK:
+        httpd = _MOBILE_HTTPD
+        _MOBILE_HTTPD = None
+        _MOBILE_THREAD = None
+    if httpd is not None:
+        try:
+            httpd.shutdown()
+        except Exception:
+            pass
+        try:
+            httpd.server_close()
+        except Exception:
+            pass
+    return mobile_lan_status(bound_host, bound_port)
+
+
+def _cli_bind_host() -> str:
+    host = HOST
+    args = list(sys.argv[1:])
+    if "--lan" in args:
+        host = "0.0.0.0"
+    if "--host" in args:
+        try:
+            host = str(args[args.index("--host") + 1])
+        except Exception:
+            pass
+    return host
+
+
 def main():
     if not INDEX_FILE.exists():
         print(f"index.html missing: {INDEX_FILE}", file=sys.stderr)
         return 2
+    bind_host = _cli_bind_host()
     try:
-        httpd = ThreadingHTTPServer((HOST, PORT), Handler)
+        httpd = ThreadingHTTPServer((bind_host, PORT), Handler)
     except OSError:
-        webbrowser.open(f"http://{HOST}:{PORT}/")
-        print(f"Console already running at http://{HOST}:{PORT}/")
+        webbrowser.open(f"http://127.0.0.1:{PORT}/")
+        print(f"Console already running at http://127.0.0.1:{PORT}/")
         return 0
-    url = f"http://{HOST}:{PORT}/"
+    local_url = f"http://127.0.0.1:{PORT}/"
     warm_caches_async()
-    print(f"JJJieWQD-Cltrl console v0.6.1: {url}")
+    print(f"JJJieWQD-Cltrl console v0.7.0: {local_url}")
+    if _is_lan_bind(bind_host):
+        for ip in _lan_ipv4_addresses():
+            print(f"Mobile UI (LAN): http://{ip}:{PORT}/m")
     print(f"Project registry: {CONFIG_FILE}")
     if "--no-browser" not in sys.argv:
-        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+        threading.Timer(0.8, lambda: webbrowser.open(local_url)).start()
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        stop_mobile_lan(bind_host, PORT)
         httpd.server_close()
     return 0
 

@@ -23,9 +23,9 @@ from pathlib import Path
 
 APP_NAME = "JJJieWQD-Cltrl"
 APP_TITLE = "JJJieWQD-Cltrl · Abaqus 本机工作台"
-APP_VERSION = "0.7.0"
-APP_USER_MODEL_ID = "JJJieWQD.Cltrl.Desktop.0.7.0"
-REQUIRED_SERVER_VERSION = "0.7.0"
+APP_VERSION = "0.7.1"
+APP_USER_MODEL_ID = "JJJieWQD.Cltrl.Desktop.0.7.1"
+REQUIRED_SERVER_VERSION = "0.7.1"
 DEFAULT_PORT = 8765
 
 

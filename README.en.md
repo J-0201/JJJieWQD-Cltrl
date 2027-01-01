@@ -4,7 +4,7 @@
 
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Web-3a7bd5)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-0.7.0-ff9f43)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.7.1-ff9f43)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-36d399)](LICENSE)
 
 中文说明请见 [README.md](README.md)。

@@ -4,6 +4,13 @@ All notable changes to JJJieWQD-Cltrl are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.7.1] - 2027-01-01
+
+### Fixed
+
+- **手机版访问弹窗网址对比度**：访问地址从默认浅色按钮改为深色等宽字体地址卡片（深蓝底、浅色文字、悬停高亮），首选出局域网地址标注「复制 · 首选」，点击整行任意位置即可复制地址，解决白底太亮看不清网址的问题。
+- 版本升至 `0.7.1`。
+
 ## [0.7.0] - 2027-01-01
 
 ### Added

@@ -2722,7 +2722,7 @@ def export_preview(project: dict, job_name: str = "", rel_dir: str = "", item: s
 # ---------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "JJJieWQD-Cltrl/0.7.0"
+    server_version = "JJJieWQD-Cltrl/0.7.1"
 
     def log_message(self, fmt, *args):
         stream = sys.stderr
@@ -2942,7 +2942,7 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
         try:
             if path == "/api/health":
-                self.send_json({"ok": True, "time": now_iso(), "version": "0.7.0"})
+                self.send_json({"ok": True, "time": now_iso(), "version": "0.7.1"})
                 return
             if path == "/api/network":
                 addr = getattr(self.server, "server_address", (HOST, PORT))
@@ -3446,7 +3446,7 @@ def main():
         return 0
     local_url = f"http://127.0.0.1:{PORT}/"
     warm_caches_async()
-    print(f"JJJieWQD-Cltrl console v0.7.0: {local_url}")
+    print(f"JJJieWQD-Cltrl console v0.7.1: {local_url}")
     if _is_lan_bind(bind_host):
         for ip in _lan_ipv4_addresses():
             print(f"Mobile UI (LAN): http://{ip}:{PORT}/m")

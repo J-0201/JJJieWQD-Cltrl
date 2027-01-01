@@ -4,7 +4,7 @@
 
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Web-3a7bd5)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-0.6.0-ff9f43)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.6.1-ff9f43)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-36d399)](LICENSE)
 
 **JJJieWQD-Cltrl** 面向 Abaqus 显式动力学 / 超材料（负泊松比、蜂窝、点阵、吸能结构）课题组：只读扫描本地项目目录，自动识别作业、STA、INP、ODB 与提取数据；可从任意 INP 创建独立受控副本并调节并行参数、绑定性能核，支持带磁盘断点的暂停与 `recover` 续算；在应用内**实时计算并预览 18 类单作业图表、13 类项目对比图表、4 类单作业曲线动图/拼图、4 类项目对比曲线动图/拼图，以及直接从真实 ODB 无界面导出的 Abaqus 云图动图与关键帧拼图**，觉得有用再逐文件下载，绝不把预览产物写进项目目录或磁盘缓存。
@@ -30,8 +30,8 @@
 
 - **多项目管理**：添加任意本地项目目录，侧栏切换带缓存与切换遮罩；所有项目只登记路径，不搬移文件。
 - **H0 自动识别**：从 INP 几何 / STA / 提取摘要自动推断试件初始高度，也可手动覆盖。
-- **受控仿真任务控制（启动 / 断点暂停 / 恢复）**：点击顶部「▶ 启动仿真」，选择任意已扫描的 INP 作为模板，在项目中创建独立目录 `console_runs/<新作业名>/` 并复制一份带 `*RESTART, WRITE` 的输入文件后启动 Abaqus；源作业目录完全只读。可调 `cpus`（核数）、`domains`（计算域数）、`parallel=domain|loop`、`mp_mode=threads|mpi`、`threads_per_mpi_process`（每 MPI 进程线程数）、`memory`、`gpus`、`double`、进程优先级、Scratch 目录与高级附加参数；Windows 11 混合架构下支持仅绑定性能核 P-core、仅能效核 E-core 或自定义逻辑核心。暂停时等待下一个断点保存点落盘，再让 Abaqus 正常退出（不丢已保存进度）；之后可沿用参数直接继续，也可调整核数/域数/CPU 绑定后从断点 `recover`。工作台**不会操控未受控的外部/原有作业**；断点暂停/恢复支持 Abaqus/Explicit（Standard 仅支持正常启动）。
-- **既有作业只读监控**：读取 `.sta` / `.msg` / `.log` / 日志，展示运行中作业、增量步、应变与异常；对不是由本工作台启动的作业**只读、不自动终止、不删除**。
+- **受控仿真任务控制（启动 / 断点暂停 / 恢复）**：点击顶部「▶ 启动仿真」，选择任意已扫描的 INP 作为模板，在项目中创建独立目录 `console_runs/<新作业名>/` 并复制一份带 `*RESTART, WRITE` 的输入文件后启动 Abaqus；源作业目录完全只读。可调 `cpus`（核数）、`domains`（计算域数）、`parallel=domain|loop`、`mp_mode=threads|mpi`、`threads_per_mpi_process`（每 MPI 进程线程数）、`memory`、`gpus`、`double`、进程优先级、Scratch 目录与高级附加参数；Windows 11 混合架构下支持仅绑定性能核 P-core、仅能效核 E-core 或自定义逻辑核心。暂停时等待下一个断点保存点落盘，再让 Abaqus 正常退出（不丢已保存进度）；之后可沿用参数直接继续，也可调整核数/域数/CPU 绑定后从断点 `recover`。对于不是工作台启动的外部作业，默认只读、不自动操作；用户可在详情「任务控制」显式选择冻结进程（`abaqus suspend/resume`，保留内存，适用于未开启重启动写出的旧作业）、或在检测到重启动写出开启时接管并安全暂停（保存断点后 `recover` 续算），以及接管外部已中断且留有断点的 Explicit 作业继续计算；断点暂停/恢复支持 Abaqus/Explicit（Standard 仅支持正常启动）。
+- **既有作业只读监控**：读取 `.sta` / `.msg` / `.log` / 日志，展示运行中作业、增量步、应变与异常；对不是由本工作台启动的作业**默认只读、不自动终止、不删除**，仅在用户于详情「任务控制」显式点击冻结/接管等动作时执行对应控制。
 - **底部资源状态栏**：实时采样本机 CPU、内存、GPU、显存、温度、磁盘剩余空间（Windows 下优先读取性能计数器 / nvidia-smi，失败时优雅降级）。
 - **查找式导出中心**：默认按“单作业图表 / 项目对比 / 曲线动图与关键帧 / Abaqus 真实云图 / 派生数据表 / 报告与汇总 / 原始文件”折叠；按关键词、图表类型、作业/项目、范围检索；**逐文件勾选**，单选直接下载、多选只打包所选文件为 ZIP。
 - **作业详情内置预览**：点击作业打开详情后，「反力曲线」直接由内置分析引擎实时解析历史/曲线 CSV、summary、STA 等生成 SVG 预览（无曲线但有 STA 时显示 STA 能量时程），「指标与模型」自动计算峰值载荷/应力、EA/SEA、KE/IE、动态泊松比、PEEQ 等并注明数据来源；均为内存生成，不落盘。
@@ -45,7 +45,7 @@
 
 ## 受控仿真任务控制
 
-应用对所有已登记项目保持“既有作业只读”，只对通过工作台启动的**独立受控副本**执行启动、暂停与恢复：
+应用对所有已登记项目保持“既有作业只读”：只对通过工作台启动的**独立受控副本**自动执行启动、暂停与恢复；对**外部启动的作业**默认不发送任何命令，仅在用户于详情「任务控制」显式点击冻结 / 接管暂停 / 接管断点时才执行对应动作（见下文第 6 条）。
 
 1. 点击顶部 **▶ 启动仿真**，选择源 INP 作业并填写唯一的新作业名。工作台在 `<项目>/console_runs/<新作业名>/` 创建目录（不覆盖任何已有作业），复制源 INP 并改写为 `<新作业名>.inp`：
    - Abaqus/Explicit 在每个 `*STEP` 的过程卡（如 `*DYNAMIC, EXPLICIT`）及其数据行之后注入 `*RESTART, WRITE, NUMBER INTERVAL=<断点保存点数>, TIME MARKS=NO`；
@@ -55,7 +55,11 @@
 3. **CPU 绑定**：Windows 11 下通过 `GetSystemCpuSetInformation` 读取逻辑处理器与 `EfficiencyClass`，识别混合架构中的性能核（P-core）与能效核（E-core）。支持自动（不绑定）、仅性能核、仅能效核、自定义逻辑核心；通过 `SetProcessAffinityMask` 应用到 Abaqus 根进程并持续同步到后续派生的求解器子进程（优先级同理）。所选绑定的逻辑处理器数量必须不少于 `cpus`。
 4. **暂停并保存断点**：点击暂停后，记录进入“暂停中”，后台线程等待 `.sta` 中出现新的 `Restart Number`（说明断点状态文件已写入磁盘），再调用 `abaqus terminate job=<新作业名>`；进程退出并释放 `.lck` 后状态转为“已暂停”，同时在“控制记录”中保留断点编号与时间。等待超时（默认 1800 秒，可用 `FEA_CONSOLE_PAUSE_WAIT` 调整）不会粗暴杀进程，而是恢复为运行中并提示重试。
 5. **继续仿真**：暂停后可“直接继续（沿用当前参数）”或“调整参数并继续”，工作台调用 `abaqus job=<新作业名> recover ... interactive` 从最近保存点续算。恢复前校验 `.abq/.mdl/.pac/.prt/.res/.sel/.stt` 等重启动文件完整性。断点暂停/恢复当前针对 Abaqus/Explicit；Abaqus/Standard 作业可正常启动但不提供断点暂停按钮。
-6. **外部作业保护**：不是由工作台启动的作业（包括通过脚本/CAE 提交的旧作业）不会显示暂停按钮，工作台不会向它们发送 `terminate/suspend` 或修改它们目录里的输入/输出文件；可在其详情「任务控制」中一键以其 INP 为模板创建受控副本。
+6. **外部作业保护与显式接管**：不是由工作台启动的作业（包括通过脚本/CAE 提交的旧作业）默认只读，工作台不会自动发送 `terminate/suspend` 或修改它们目录里的输入/输出文件；详情「任务控制」提供显式按钮：
+   - **冻结进程（保留内存）**：调用 `abaqus suspend job=<作业名>` 冻结外部作业、释放 CPU 但保留进程内存；点击「解冻并继续」调用 `abaqus resume` 原进程继续。适用于启动时未开启 `*RESTART, WRITE`（`.com` 中 `restartWrite:OFF`、`.sta` 无 `Restart Number`）的旧作业；**不是磁盘断点**，关机/进程结束后无法恢复。
+   - **接管并安全暂停（保存断点）**：检测到 `.com` 中 `restartWrite:ON` 的外部 Explicit 作业，创建应用控制记录并等待下一个 `Restart Number` 落盘后 `terminate`，状态变为「已暂停」；之后可直接 `recover` 或调整参数续算（恢复时 `cpus/domains` 不可高于暂停前、`parallel/mp_mode` 需保持原值）。
+   - **接管断点并继续**：外部 Explicit 作业已停止/被中断但目录里仍有有效重启动文件与断点时，可在详情中接管为「已暂停」并用 `recover` 继续。
+   - 未接管的外部作业仍可一键以其 INP 为模板启动独立受控副本（自动注入 `*RESTART, WRITE`）。
 
 控制记录是应用数据目录下很小的 `run_control.json`（只含选项、PID、时间戳、断点摘要与操作历史，不缓存求解数据）。运行目录会额外产生 `<新作业名>.inp` 副本、`.console.log` 与 Abaqus 重启动文件；断点保存点数越多，重启动状态文件越大，请确保项目所在盘有足够空间。
 

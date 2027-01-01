@@ -4,6 +4,23 @@ All notable changes to JJJieWQD-Cltrl are documented in this file.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and the project adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.6.1] - 2027-01-01
+
+### Added
+
+- **外部启动（非工作台启动）Abaqus 作业的暂停/恢复**：在作业详情「任务控制」中对外部运行作业显式提供三种方式（不会自动操作任何外部作业）：
+  - **冻结进程（保留内存）**：对未开启 `*RESTART, WRITE` 的外部旧作业执行 `abaqus suspend` / `resume`，冻结时释放 CPU、保留原进程与内存，解冻后继续；不写磁盘断点，不能跨进程结束/关机恢复。
+  - **接管并安全暂停（保存断点）**：检测到 `.com` 中 `restartWrite=ON` 且 `.sta` 有 `Restart Number` 的外部 Explicit 作业，创建接管记录后等待下一个断点落盘再 `terminate`；之后可沿用或调整参数 `recover` 续算。
+  - **接管断点并继续**：对外部已中断但保留有效重启动文件（`.abq/.mdl/.pac/.prt/.res/.sel/.stt`）和断点的作业，可接管为「已暂停」后从断点恢复。
+- **恢复参数安全限制**：Abaqus/Explicit `recover` 续算时 `cpus`、`domains` 不能高于暂停前，`parallel` / `mp_mode` 必须保持原值；仍可调整 CPU 绑定（性能核/能效核/自定义）、进程优先级、内存/GPU 等。恢复弹窗同步提示并禁用相关控件，服务端强制校验，避免续算启动即失败。
+
+### Changed
+
+- 作业列表/筛选与详情状态新增「已冻结（保留内存）」；外部作业的「任务控制」显示重启动写出、断点数量与可执行动作，未接管时仍不修改其任何文件。
+- `run_control.py` 外部视图以 `.sta` 完成为准（`sta.success` 后不再暴露冻结/接管按钮，修复外部作业已完成但仍显示运行控制的问题）。
+- 冒烟测试新增外部作业视图（运行中可冻结/可接管暂停、无重启动写出仅可冻结、已完成状态清理）用例；全部 16 项通过。
+- 版本升至 `0.6.1`。
+
 ## [0.6.0] - 2027-01-01
 
 ### Added

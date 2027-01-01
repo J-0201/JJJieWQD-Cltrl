@@ -184,7 +184,7 @@ class HttpSmokeTests(unittest.TestCase):
     def test_health_and_catalog(self):
         health = self._get_json("/api/health")
         self.assertTrue(health.get("ok"))
-        self.assertEqual(health.get("version"), "0.6.0")
+        self.assertEqual(health.get("version"), "0.6.1")
         catalog = self._get_json("/api/export/catalog?project=demo_project")
         self.assertEqual(catalog["counts"]["charts"], 67)
         self.assertEqual(catalog["counts"]["animations"], 16)
@@ -335,6 +335,62 @@ class RunControlTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run_control.request_pause(project, "NOT_MANAGED", "abaqus")
 
+    def test_external_job_view_states(self):
+        import tempfile
+        import run_control
+
+        def write_com(root: Path, job: str, restart_write: bool):
+            flag = "ON" if restart_write else "OFF"
+            (root / f"{job}.com").write_text(
+                "{'analysisType':EXPLICIT, 'restartWrite':%s, 'cpus':2, 'domains':1, "
+                "'parallel':DOMAIN, 'mp_mode':THREADS}" % flag,
+                encoding="ascii",
+            )
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            project = {"id": "smoke_ext", "path": td}
+            # Running external job with restart write ON and a checkpoint.
+            write_com(root, "EXT_RUN", True)
+            (root / "EXT_RUN.sta").write_text(
+                " STEP 1  INCREMENT 1  TIME  0.0100\n"
+                " Restart Number 1 at 0.0100004\n",
+                encoding="ascii",
+            )
+            for sfx in (".abq", ".mdl", ".pac", ".prt", ".res", ".sel", ".stt"):
+                (root / ("EXT_RUN" + sfx)).write_bytes(b"x")
+            view = run_control.external_job_view(project, "EXT_RUN", "", "running", 4321)
+            info = view["external_info"]
+            self.assertEqual(view["state"], "external_running")
+            self.assertTrue(info["can_freeze"])
+            self.assertTrue(info["can_adopt_pause"])
+            self.assertEqual((info["options"]["cpus"], info["options"]["domains"]), (2, 1))
+            self.assertEqual(info["restart_count"], 1)
+
+            # Running external job without restart write: freeze only.
+            write_com(root, "EXT_NORW", False)
+            (root / "EXT_NORW.sta").write_text(" STEP 1  INCREMENT 1\n", encoding="ascii")
+            view = run_control.external_job_view(project, "EXT_NORW", "", "running", 4322)
+            info = view["external_info"]
+            self.assertTrue(info["can_freeze"])
+            self.assertFalse(info["can_adopt_pause"])
+            self.assertTrue(info["pause_block_reason"])
+            self.assertFalse(info["restart_write"])
+
+            # Finished external job: stale pid/status must not expose controls.
+            write_com(root, "EXT_DONE", True)
+            (root / "EXT_DONE.sta").write_text(
+                " Restart Number 1 at 0.0100004\n THE ANALYSIS HAS COMPLETED SUCCESSFULLY\n",
+                encoding="ascii",
+            )
+            view = run_control.external_job_view(project, "EXT_DONE", "", "running", 4323)
+            info = view["external_info"]
+            self.assertEqual(view["state"], "external_completed")
+            self.assertFalse(info["running"])
+            self.assertFalse(info["can_freeze"])
+            self.assertFalse(info["can_adopt_pause"])
+            self.assertFalse(info["can_adopt_resume"])
+
 
 class DetailPreviewTests(unittest.TestCase):
     def test_builtin_detail_preview_without_legacy_curve(self):
@@ -371,7 +427,7 @@ class DesktopHelperTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("desktop_app", ROOT / "desktop" / "desktop_app.py")
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        self.assertEqual(mod.APP_VERSION, "0.6.0")
+        self.assertEqual(mod.APP_VERSION, "0.6.1")
         self.assertEqual(mod._safe_save_filename(r"..\evil/name.svg"), "name.svg")
         self.assertEqual(mod._safe_save_filename(""), "JJJieWQD-Cltrl_export.bin")
         self.assertEqual(mod._safe_save_filename('a<b>c:d"e|f?g*h'), "abcdefgh")

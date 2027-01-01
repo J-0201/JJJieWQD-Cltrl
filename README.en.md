@@ -4,7 +4,7 @@
 
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Web-3a7bd5)
 [![Python](https://img.shields.io/badge/python-3.10%2B-3776ab)](https://www.python.org/)
-[![Version](https://img.shields.io/badge/version-0.6.0-ff9f43)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.6.1-ff9f43)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/license-MIT-36d399)](LICENSE)
 
 中文说明请见 [README.md](README.md)。
@@ -32,6 +32,15 @@
 | Live GIF preview | Raw GIF artefact preview |
 | --- | --- |
 | ![Animation preview](docs/screenshots/animation-preview.png) | ![Raw media preview](docs/screenshots/raw-media-preview.png) |
+
+## Simulation job control
+
+- **Start controlled copies**: create an isolated `console_runs/<new-job>/` copy from any INP, with `*RESTART, WRITE` injected, adjustable `cpus / domains / parallel / mp_mode / memory / gpus / double / priority / affinity (P-core / E-core / custom) / Scratch / extra args`, then pause at the next on-disk checkpoint and resume with `abaqus recover`.
+- **External (non-console) jobs**: read-only by default; explicit actions in the job detail “Task Control” tab:
+  - **Freeze / unfreeze**: `abaqus suspend` / `abaqus resume` keeps the original process and memory; for old jobs without `restartWrite=ON` this is a process freeze, not a disk checkpoint.
+  - **Adopt and pause safely** (when `.com` has `restartWrite:ON`): wait for the next `Restart Number` then `terminate`; resume later with `recover`.
+  - **Adopt an interrupted job** with valid checkpoint files and continue from its latest `Restart Number`.
+- **Resume limits**: Abaqus/Explicit `recover` cannot increase `cpus`/`domains` or change `parallel`/`mp_mode`; the UI warns and the server validates these limits. CPU affinity, priority, memory/GPU options remain adjustable.
 
 ## Quick start
 

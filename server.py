@@ -658,7 +658,7 @@ def _compute_project_summary(p: dict) -> dict:
                 if rec is not None:
                     rec = run_control.reconcile_record(path, rec)
                 sta = parse_sta(jb_dir, name)
-                if rec is not None and rec.get("state") in ("paused", "pausing") and not sta["success"]:
+                if rec is not None and rec.get("state") in ("paused", "pausing", "frozen") and not sta["success"]:
                     paused += 1
                 elif name in active and not sta["success"]:
                     running += 1
@@ -1752,6 +1752,10 @@ def build_job(job_dir: Path, job: str, active: dict, metrics: dict, h0: float, d
         status = "pausing"
     elif ctrl_state == "paused":
         status = "paused"
+    elif ctrl_state == "frozen":
+        status = "frozen"
+    elif ctrl_state == "running":
+        status = "running"
     elif is_active:
         status = "running"
     elif sta["failed_marker"]:
@@ -1772,7 +1776,7 @@ def build_job(job_dir: Path, job: str, active: dict, metrics: dict, h0: float, d
     }
     if control is not None and run_control is not None:
         result["control"] = run_control.summary_for_job(control)
-        if control.get("pid") and status in ("running", "pausing"):
+        if control.get("pid") and status in ("running", "pausing", "frozen"):
             result["active_pid"] = control.get("pid")
     if detail:
         result["artifacts"] = job_artifacts(job_dir, job)
@@ -2017,7 +2021,7 @@ def project_overview(project: dict) -> dict:
         jobs.append(jb)
         by_name[name] = jb
 
-    status_order = {"running": 0, "pausing": 1, "paused": 2, "failed": 3, "stopped": 4, "queued": 5, "success": 6}
+    status_order = {"running": 0, "pausing": 1, "frozen": 2, "paused": 3, "failed": 4, "stopped": 5, "queued": 6, "success": 7}
     def sort_key(j):
         last = j["sta"].get("last_write")
         ts = datetime.strptime(last, "%Y-%m-%d %H:%M:%S").timestamp() if last else 0
@@ -2044,7 +2048,7 @@ def project_overview(project: dict) -> dict:
         queue.append({**c, "status": jb["status"] if jb else "queued", "pid": jb.get("active_pid") if jb else None})
 
     counts = {"total": len(jobs), "running": 0, "success": 0, "failed": 0, "stopped": 0, "queued": 0,
-              "paused": 0, "pausing": 0}
+              "paused": 0, "pausing": 0, "frozen": 0}
     for j in jobs:
         counts[j["status"]] = counts.get(j["status"], 0) + 1
 
@@ -2145,7 +2149,7 @@ def pick_folder() -> str:
 # One-click export bundle (CSV + SVG charts + standalone HTML report)
 # ---------------------------------------------------------------------------
 
-STATUS_LABELS = {"running": "计算中", "pausing": "暂停中", "paused": "已暂停", "success": "已完成", "failed": "失败", "stopped": "未完成", "queued": "排队中"}
+STATUS_LABELS = {"running": "计算中", "pausing": "暂停中", "paused": "已暂停", "frozen": "已冻结", "success": "已完成", "failed": "失败", "stopped": "未完成", "queued": "排队中"}
 CHART_COLORS = ["#2f78ff", "#ffb84d", "#36d399", "#ad8bff", "#ff6b7a", "#39d0ff", "#f472b6", "#a3e635", "#fb923c", "#60a5fa"]
 
 
@@ -2713,7 +2717,7 @@ def export_preview(project: dict, job_name: str = "", rel_dir: str = "", item: s
 # ---------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "JJJieWQD-Cltrl/0.6.0"
+    server_version = "JJJieWQD-Cltrl/0.6.1"
 
     def log_message(self, fmt, *args):
         stream = sys.stderr
@@ -2933,7 +2937,7 @@ class Handler(BaseHTTPRequestHandler):
         qs = parse_qs(parsed.query)
         try:
             if path == "/api/health":
-                self.send_json({"ok": True, "time": now_iso(), "version": "0.6.0"})
+                self.send_json({"ok": True, "time": now_iso(), "version": "0.6.1"})
                 return
             if path == "/api/system":
                 self.send_json(system_status())
@@ -3059,6 +3063,12 @@ class Handler(BaseHTTPRequestHandler):
                 data["dir"] = rel_dir
                 if rec is not None and run_control is not None:
                     data["control"] = run_control.control_view(Path(project["path"]), rec)
+                elif run_control is not None:
+                    rel_norm = rel_dir_from_root(Path(project["path"]), job_dir)
+                    data["control"] = run_control.external_job_view(
+                        project, job, rel_norm, data.get("status", ""),
+                        active.get(job, {}).get("pid"),
+                    )
                 else:
                     data["control"] = {"managed": False, "state": "external" if data.get("status") == "running" else "none"}
                 try:
@@ -3117,6 +3127,46 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         try:
             payload = self.read_json() if int(self.headers.get("Content-Length") or 0) else {}
+            if parsed.path == "/api/sim/external":
+                if run_control is None:
+                    raise ValueError("任务控制模块未加载")
+                project = get_project(payload.get("project"))
+                if not project:
+                    raise ValueError("未找到项目")
+                job = str(payload.get("job") or "")
+                action = str(payload.get("action") or "").strip().lower()
+                if not JOB_RE.match(job):
+                    raise ValueError("作业名无效")
+                job_dir = resolve_job_dir(project, str(payload.get("dir") or ""))
+                rel_norm = rel_dir_from_root(Path(project["path"]), job_dir)
+                fresh_active = {}
+                if action in ("freeze", "adopt_pause", "adopt_paused"):
+                    fresh_active = active_jobs(_run_process_query())
+                with _SIM_LOCK:
+                    if action == "freeze":
+                        rec = run_control.freeze_external(
+                            project, job, rel_norm, ABAQUS_CMD,
+                            (fresh_active.get(job) or {}).get("pid"),
+                        )
+                    elif action == "unfreeze":
+                        rec = run_control.unfreeze_external(project, job, ABAQUS_CMD)
+                    elif action == "adopt_pause":
+                        rec = run_control.adopt_external_pause(
+                            project, job, rel_norm, ABAQUS_CMD,
+                            (fresh_active.get(job) or {}).get("pid"),
+                        )
+                    elif action == "adopt_paused":
+                        if fresh_active.get(job):
+                            raise ValueError("该外部作业仍在运行，请先冻结或等待结束后再接管断点")
+                        rec = run_control.adopt_external_paused(project, job, rel_norm)
+                    else:
+                        raise ValueError("未知的外部任务控制动作")
+                _invalidate_summary(project["id"])
+                self.send_json({
+                    "ok": True, "job": rec.get("job"),
+                    "control": run_control.control_view(Path(project["path"]), rec),
+                })
+                return
             if parsed.path == "/api/sim/start":
                 if run_control is None:
                     raise ValueError("任务控制模块未加载")
@@ -3240,7 +3290,7 @@ def main():
         return 0
     url = f"http://{HOST}:{PORT}/"
     warm_caches_async()
-    print(f"JJJieWQD-Cltrl console v0.6.0: {url}")
+    print(f"JJJieWQD-Cltrl console v0.6.1: {url}")
     print(f"Project registry: {CONFIG_FILE}")
     if "--no-browser" not in sys.argv:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()

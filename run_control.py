@@ -897,6 +897,332 @@ def _checkpoint_files(run_dir: Path, job: str) -> dict:
 # Run records lifecycle
 # ---------------------------------------------------------------------------
 
+def _com_info(run_dir: Path, job: str) -> dict:
+    """Read the small Abaqus ``.com`` file for solver/restart/launch hints."""
+    info = {
+        "exists": False, "solver": None, "restart_write": False,
+        "cpus": None, "domains": None, "parallel": None, "mp_mode": None,
+    }
+    p = Path(run_dir) / f"{job}.com"
+    try:
+        if not p.is_file() or p.stat().st_size > 2_000_000:
+            return info
+        text = p.read_text(encoding="utf-8", errors="replace")
+        info["exists"] = True
+        m = re.search(r"'analysisType'\s*:\s*([A-Za-z]+)", text)
+        if m:
+            value = m.group(1).upper()
+            if value == "EXPLICIT":
+                info["solver"] = "explicit"
+            elif value == "STANDARD":
+                info["solver"] = "standard"
+        info["restart_write"] = bool(re.search(r"'restartWrite'\s*:\s*ON\b", text, re.I))
+        for key, field in (("cpus", "cpus"), ("domains", "domains")):
+            mm = re.search(r"'%s'\s*:\s*(\d+)" % key, text)
+            if mm:
+                info[field] = int(mm.group(1))
+        for key in ("parallel", "mp_mode"):
+            mm = re.search(r"'%s'\s*:\s*([A-Za-z]+)" % key, text)
+            if mm:
+                info[key] = mm.group(1).lower()
+    except Exception:
+        pass
+    return info
+
+
+def _job_solver_external(run_dir: Path, job: str) -> str:
+    com = _com_info(run_dir, job)
+    if com.get("solver"):
+        return str(com["solver"])
+    inp = Path(run_dir) / f"{job}.inp"
+    if inp.is_file():
+        return detect_solver(inp)
+    return "standard"
+
+
+def _external_options(run_dir: Path, job: str, solver: str) -> dict:
+    com = _com_info(run_dir, job)
+    topo = cpu_topology()
+    raw = {}
+    if com.get("cpus"):
+        raw["cpus"] = com["cpus"]
+    if com.get("domains"):
+        raw["domains"] = com["domains"]
+    if com.get("parallel"):
+        raw["parallel"] = com["parallel"]
+    if com.get("mp_mode"):
+        raw["mp_mode"] = com["mp_mode"]
+    try:
+        return normalize_options(raw, topo, solver=solver)
+    except Exception:
+        try:
+            return normalize_options({}, topo, solver=solver)
+        except Exception:
+            return {
+                "cpus": 1, "parallel": "domain", "domains": 1, "mp_mode": "threads",
+                "threads_per_mpi_process": None, "memory_mb": None, "gpus": 0,
+                "double": "off", "priority": "normal", "affinity_mode": "auto",
+                "affinity_lpis": [], "affinity_mask": None, "affinity_label": "自动（不绑定）",
+                "restart_intervals": 10, "scratch": "", "extra_args": "", "solver": solver,
+            }
+
+
+def external_job_view(project: dict, job: str, rel_dir: str, status: str = "",
+                      active_pid=None) -> dict:
+    """Describe control options for an external (not yet adopted) job.
+
+    This function only reads small files (.sta/.com); it never sends commands
+    or modifies solver files.
+    """
+    view = {"managed": False, "external": True, "state": "external", "external_info": {}}
+    try:
+        root = Path(project["path"]).resolve()
+        run_dir = (root / str(rel_dir or "")).resolve()
+        run_dir.relative_to(root)
+        if not run_dir.is_dir():
+            raise FileNotFoundError("目录不存在")
+        if not JOB_RE.match(str(job or "")):
+            raise ValueError("作业名无效")
+    except Exception as exc:
+        view["error"] = str(exc)
+        return view
+    com = _com_info(run_dir, job)
+    sta = sta_info(run_dir, job)
+    solver = com.get("solver") or _job_solver_external(run_dir, job)
+    restart_write = bool(com.get("restart_write") or sta.get("restart_points"))
+    success = bool(sta.get("success"))
+    running = (not success) and (bool(active_pid) or status == "running")
+    ck = _checkpoint_files(run_dir, job)
+    can_freeze = bool(running)
+    can_adopt_pause = bool(running and solver == "explicit" and restart_write)
+    can_adopt_resume = bool(
+        (not running) and (not sta.get("success")) and solver == "explicit"
+        and sta.get("restart_points") and ck.get("ok")
+    )
+    block_reason = ""
+    if running and not can_adopt_pause:
+        if solver != "explicit":
+            block_reason = "该外部作业是 Abaqus/Standard 求解器；断点暂停/恢复目前仅支持 Explicit，可先冻结进程（保留内存）"
+        elif not restart_write:
+            block_reason = "该外部作业启动时未启用重启动写出（restartWrite=OFF 且 .sta 无 Restart Number），无法落盘保存断点；可先冻结进程（保留内存），或下次通过工作台启动受控副本"
+    if (not running) and (not can_adopt_resume) and (not sta.get("success")):
+        if solver != "explicit":
+            block_reason = "该外部作业不是 Abaqus/Explicit，无法用断点恢复"
+        elif not sta.get("restart_points"):
+            block_reason = "该外部作业没有可用的 Restart Number 断点保存点，无法从中间继续"
+        elif not ck.get("ok"):
+            block_reason = "该外部作业的重启动文件不完整（缺少 " + ",".join(ck.get("missing") or []) + "），无法恢复"
+    if sta.get("success"):
+        state = "external_completed"
+    elif running:
+        state = "external_running"
+    else:
+        state = "external_stopped"
+    view["state"] = state
+    view["external_info"] = {
+        "running": running, "pid": active_pid, "solver": solver,
+        "restart_write": restart_write,
+        "restart_points": sta.get("restart_points", [])[-5:],
+        "restart_count": len(sta.get("restart_points", [])),
+        "last_checkpoint": sta.get("latest_restart"),
+        "checkpoint_files_ok": bool(ck.get("ok")), "checkpoint_missing": ck.get("missing") or [],
+        "can_freeze": can_freeze, "can_adopt_pause": can_adopt_pause,
+        "can_adopt_resume": can_adopt_resume, "pause_block_reason": block_reason,
+        "options": _external_options(run_dir, job, solver), "source_job": job,
+        "source_dir": str(rel_dir or "").strip("/"), "sta_success": bool(sta.get("success")),
+    }
+    return view
+
+
+def _external_base_record(project: dict, job: str, rel_dir: str, solver: str,
+                          options: dict, restart_write: bool) -> dict:
+    now = now_iso()
+    return {
+        "job": job, "project_id": str(project.get("id") or ""),
+        "dir": str(rel_dir or "").strip("/").replace("\\", "/"),
+        "origin": "external", "external": True, "adopted_at": now,
+        "source_job": job, "source_dir": str(rel_dir or ""),
+        "input_file": f"{job}.inp", "solver": solver, "options": options,
+        "restart_write": bool(restart_write), "state": "running", "pid": None,
+        "started_at": None, "paused_at": None, "resumed_at": None, "completed_at": None,
+        "frozen_at": None, "unfrozen_at": None, "freeze_count": 0, "resume_count": 0,
+        "last_action": "adopt", "log": f"{job}.console.log", "history": [],
+    }
+
+
+def _run_abaqus_message_command(abaqus_cmd, verb: str, job: str, run_dir: Path, timeout: int = 75) -> str:
+    cmd = _windows_cmd(abaqus_cmd, verb, f"job={job}")
+    try:
+        proc = subprocess.run(
+            cmd, cwd=str(run_dir), env=_abaqus_env(), capture_output=True, timeout=timeout,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except Exception as exc:
+        raise ValueError(f"Abaqus {verb} 命令执行失败：{exc}")
+    out = ((proc.stdout or b"").decode("utf-8", errors="replace") + "\n" +
+           (proc.stderr or b"").decode("utf-8", errors="replace")).strip()
+    low = out.lower()
+    if proc.returncode != 0 or f"sent {verb}" not in low:
+        tail = out[-500:] if out else f"退出码 {proc.returncode}"
+        raise ValueError(f"Abaqus 未确认 {verb}：{tail}")
+    return out[-400:]
+
+
+def freeze_external(project: dict, job: str, rel_dir: str, abaqus_cmd: str | Path,
+                    active_pid=None) -> dict:
+    """Freeze an external job in memory via ``abaqus suspend`` (CPU only)."""
+    project_id = str(project.get("id") or "")
+    job = str(job or "")
+    if not project_id or not JOB_RE.match(job):
+        raise ValueError("项目或作业名无效")
+    root = Path(project["path"]).resolve()
+    run_dir = (root / str(rel_dir or "")).resolve()
+    run_dir.relative_to(root)
+    if not run_dir.is_dir():
+        raise FileNotFoundError("作业目录不存在")
+    rec = get_record(project_id, job)
+    if rec is not None and rec.get("origin") != "external":
+        raise ValueError("该作业是工作台创建的受控副本任务，请使用“暂停并保存断点”")
+    if rec is not None:
+        rec = reconcile_record(root, rec)
+        if rec.get("state") == "frozen":
+            return rec
+        if rec.get("state") != "running":
+            raise ValueError("该作业当前不在运行状态，无法冻结")
+    pid = active_pid or (rec.get("pid") if rec else None)
+    if not pid or not _pid_alive(pid):
+        raise ValueError("未检测到运行中的外部作业进程（可能已结束或进程查询超时）")
+    if not str(abaqus_cmd) or (os.path.sep in str(abaqus_cmd) and not Path(abaqus_cmd).exists()):
+        raise ValueError(f"未找到 Abaqus 命令：{abaqus_cmd}")
+    solver = (rec or {}).get("solver") or _job_solver_external(run_dir, job)
+    options = (rec or {}).get("options") or _external_options(run_dir, job, solver)
+    msg = _run_abaqus_message_command(abaqus_cmd, "suspend", job, run_dir)
+    if rec is None:
+        info = sta_info(run_dir, job)
+        com = _com_info(run_dir, job)
+        rec = _external_base_record(project, job, rel_dir, solver, options, bool(com.get("restart_write") or info.get("restart_points")))
+    rec.update({
+        "state": "frozen", "pid": int(pid), "frozen_at": now_iso(), "updated_at": now_iso(),
+        "last_error": "", "pause_message": msg,
+    })
+    _append_history(rec, "freeze", "外部作业已冻结：已发送 abaqus suspend，仅释放 CPU；进程与数据仍保留在内存中（不是磁盘断点）")
+    save_record(project_id, rec)
+    return rec
+
+
+def unfreeze_external(project: dict, job: str, abaqus_cmd: str | Path) -> dict:
+    """Resume a memory-frozen external job via ``abaqus resume``."""
+    project_id = str(project.get("id") or "")
+    job = str(job or "")
+    rec = get_record(project_id, job)
+    if not rec or rec.get("origin") != "external":
+        raise ValueError("未找到该外部作业的冻结记录")
+    if rec.get("state") != "frozen":
+        raise ValueError("该作业不处于冻结状态")
+    root = Path(project["path"]).resolve()
+    run_dir = _project_root_for_job(project, rec)
+    pid = rec.get("pid")
+    if not pid or not _pid_alive(pid):
+        rec = reconcile_record(root, rec)
+        save_record(project_id, rec)
+        raise ValueError("被冻结的 Abaqus 进程已不存在，无法解冻；只能在有磁盘断点时从断点恢复，或通过工作台重新启动受控副本")
+    if not str(abaqus_cmd) or (os.path.sep in str(abaqus_cmd) and not Path(abaqus_cmd).exists()):
+        raise ValueError(f"未找到 Abaqus 命令：{abaqus_cmd}")
+    msg = _run_abaqus_message_command(abaqus_cmd, "resume", job, run_dir)
+    rec.update({
+        "state": "running", "pid": int(pid), "unfrozen_at": now_iso(), "updated_at": now_iso(),
+        "freeze_count": int(rec.get("freeze_count") or 0) + 1, "last_error": "", "pause_message": msg,
+    })
+    _append_history(rec, "unfreeze", "外部作业已解除冻结：已发送 abaqus resume，继续使用原进程计算（未重新启动求解器）")
+    save_record(project_id, rec)
+    return rec
+
+
+def adopt_external_pause(project: dict, job: str, rel_dir: str, abaqus_cmd: str | Path,
+                         active_pid=None) -> dict:
+    """Adopt a running external Explicit job (with restart write) and pause on checkpoint."""
+    project_id = str(project.get("id") or "")
+    job = str(job or "")
+    if not project_id or not JOB_RE.match(job):
+        raise ValueError("项目或作业名无效")
+    root = Path(project["path"]).resolve()
+    rec = get_record(project_id, job)
+    if rec is not None:
+        if rec.get("origin") != "external":
+            raise ValueError("该作业是工作台受控副本任务，请直接使用暂停按钮")
+        rec = reconcile_record(root, rec)
+        if rec.get("state") in ("pausing", "paused"):
+            return rec
+        if rec.get("state") != "running":
+            raise ValueError("该作业当前不在运行状态，无法接管并暂停")
+        if not rec.get("restart_write"):
+            raise ValueError("该外部作业未启用重启动写出，无法落盘保存断点；只能使用“冻结进程（保留内存）”")
+        return request_pause(project, job, abaqus_cmd)
+    run_dir = (root / str(rel_dir or "")).resolve()
+    run_dir.relative_to(root)
+    if not run_dir.is_dir():
+        raise FileNotFoundError("作业目录不存在")
+    pid = active_pid
+    if not pid or not _pid_alive(pid):
+        raise ValueError("未检测到运行中的外部作业进程（可能已结束或进程查询超时）")
+    solver = _job_solver_external(run_dir, job)
+    if solver != "explicit":
+        raise ValueError("断点暂停/恢复当前仅支持 Abaqus/Explicit 外部作业；该作业可先冻结进程（保留内存）")
+    com = _com_info(run_dir, job)
+    sta = sta_info(run_dir, job)
+    restart_write = bool(com.get("restart_write") or sta.get("restart_points"))
+    if not restart_write:
+        raise ValueError("该外部作业启动时未开启重启动写出（restartWrite=OFF / 无 Restart Number），无法生成磁盘断点；请使用“冻结进程（保留内存）”")
+    options = _external_options(run_dir, job, solver)
+    rec = _external_base_record(project, job, rel_dir, solver, options, True)
+    rec.update({"state": "running", "pid": int(pid), "last_action": "adopt_pause"})
+    _append_history(rec, "adopt_pause", "接管外部运行作业（检测到重启动写出已开启）；准备等待下一个 Restart Number 断点后保存并暂停")
+    save_record(project_id, rec)
+    return request_pause(project, job, abaqus_cmd)
+
+
+def adopt_external_paused(project: dict, job: str, rel_dir: str) -> dict:
+    """Adopt a non-running external job's on-disk checkpoint as a paused record."""
+    project_id = str(project.get("id") or "")
+    job = str(job or "")
+    if not project_id or not JOB_RE.match(job):
+        raise ValueError("项目或作业名无效")
+    root = Path(project["path"]).resolve()
+    rec = get_record(project_id, job)
+    if rec is not None:
+        if rec.get("origin") != "external":
+            raise ValueError("该作业已有工作台控制记录")
+        rec = reconcile_record(root, rec)
+        if rec.get("state") == "paused":
+            return rec
+        raise ValueError("该作业当前状态不能直接接管为已暂停：" + str(rec.get("state")))
+    run_dir = (root / str(rel_dir or "")).resolve()
+    run_dir.relative_to(root)
+    if not run_dir.is_dir():
+        raise FileNotFoundError("作业目录不存在")
+    solver = _job_solver_external(run_dir, job)
+    if solver != "explicit":
+        raise ValueError("断点恢复当前仅支持 Abaqus/Explicit 外部作业")
+    sta = sta_info(run_dir, job)
+    if sta.get("success"):
+        raise ValueError("该外部作业已经完成，无需继续")
+    if not sta.get("restart_points"):
+        raise ValueError("该外部作业没有可用的 Restart Number 断点，无法从中间继续")
+    ck = _checkpoint_files(run_dir, job)
+    if not ck.get("ok"):
+        raise ValueError("该外部作业的重启动文件不完整，缺少：" + ",".join(ck.get("missing") or []))
+    options = _external_options(run_dir, job, solver)
+    rec = _external_base_record(project, job, rel_dir, solver, options, True)
+    last = sta.get("latest_restart") or {}
+    rec.update({
+        "state": "paused", "pid": None, "paused_at": now_iso(),
+        "last_action": "adopt_paused",
+    })
+    _append_history(rec, "adopt_paused", f"接管外部作业断点数据（最新断点 #{last.get('number')} @ t={last.get('time_s')} s）；等待点击继续执行 recover")
+    save_record(project_id, rec)
+    return rec
+
+
 def pause_thread_active(project_id: str, job: str) -> bool:
     with _PAUSE_THREADS_LOCK:
         t = _PAUSE_THREADS.get((str(project_id or ""), str(job or "")))
@@ -911,7 +1237,7 @@ def reconcile_record(project_root: str | Path, rec: dict, persist: bool = True) 
     run_dir = project_root / rec.get("dir", "")
     alive = _pid_alive(rec.get("pid"))
     changed = False
-    if state in ("running", "pausing"):
+    if state in ("running", "pausing", "frozen"):
         if not alive:
             if state == "pausing" and pause_thread_active(rec.get("project_id"), job):
                 return rec
@@ -958,19 +1284,30 @@ def control_view(project_root: str | Path, rec: dict) -> dict:
     info = sta_info(run_dir, job)
     state = rec.get("state", "stopped")
     solver = rec.get("solver", "standard")
+    origin = rec.get("origin") or "managed"
+    external = origin == "external"
+    restart_write = bool(rec.get("restart_write", solver == "explicit"))
+    running_now = _pid_alive(rec.get("pid"))
     pause_reason = ""
     if solver != "explicit":
-        pause_reason = "断点暂停/恢复当前仅支持 Abaqus/Explicit 作业"
-    can_pause = bool(state == "running" and solver == "explicit" and _pid_alive(rec.get("pid")))
+        pause_reason = "断点暂停/恢复当前仅支持 Abaqus/Explicit 作业；外部 Standard 作业可冻结进程（保留内存）"
+    elif external and not restart_write and state == "running":
+        pause_reason = "该外部作业启动时未启用重启动写出，无法落盘保存断点；可冻结进程（保留内存）或重新启动受控副本"
+    can_pause = bool(state == "running" and solver == "explicit" and restart_write and running_now)
     can_resume = bool(state == "paused" and solver == "explicit" and _checkpoint_files(run_dir, job)["ok"])
+    can_freeze = bool(external and state == "running" and running_now)
+    can_unfreeze = bool(external and state == "frozen" and running_now)
     if state == "paused" and solver == "explicit" and not can_resume:
         pause_reason = "断点文件不完整，无法恢复；请检查运行目录"
     return {
         "managed": True,
+        "external": external,
+        "origin": origin,
         "job": job,
         "state": state,
         "pid": rec.get("pid"),
         "solver": solver,
+        "restart_write": restart_write,
         "source_job": rec.get("source_job", ""),
         "source_dir": rec.get("source_dir", ""),
         "dir": rec.get("dir", ""),
@@ -980,12 +1317,18 @@ def control_view(project_root: str | Path, rec: dict) -> dict:
         "paused_at": rec.get("paused_at"),
         "resumed_at": rec.get("resumed_at"),
         "completed_at": rec.get("completed_at"),
+        "frozen_at": rec.get("frozen_at"),
+        "unfrozen_at": rec.get("unfrozen_at"),
+        "adopted_at": rec.get("adopted_at"),
+        "freeze_count": rec.get("freeze_count", 0),
         "resume_count": rec.get("resume_count", 0),
         "last_error": rec.get("last_error") or rec.get("pause_error") or "",
         "options": rec.get("options") or {},
         "affinity_label": (rec.get("options") or {}).get("affinity_label", ""),
         "can_pause": can_pause,
         "can_resume": can_resume,
+        "can_freeze": can_freeze,
+        "can_unfreeze": can_unfreeze,
         "can_start": False,
         "pause_reason": pause_reason,
         "restart_points": info["restart_points"][-5:],
@@ -1160,6 +1503,8 @@ def request_pause(project: dict, job: str, abaqus_cmd: str | Path) -> dict:
     rec = reconcile_record(root, rec)
     if rec.get("solver") != "explicit":
         raise ValueError("断点暂停/恢复当前仅支持 Abaqus/Explicit 作业")
+    if rec.get("origin") == "external" and not rec.get("restart_write"):
+        raise ValueError("该外部作业启动时未启用重启动写出，无法落盘保存断点；请使用“冻结进程（保留内存）”")
     state = rec.get("state")
     if state == "paused":
         return rec
@@ -1237,7 +1582,10 @@ def _pause_worker(project_id: str, root_text: str, job: str, abaqus_cmd: str, ba
             save_record(project_id, rec)
             return
         # Ask Abaqus to stop gracefully; the checkpoint we just observed is already on disk.
-        scratch = Path((rec.get("options") or {}).get("scratch") or (run_dir / "scratch"))
+        raw_scratch = (rec.get("options") or {}).get("scratch") or ""
+        scratch = Path(raw_scratch) if raw_scratch else None
+        if scratch is not None and not scratch.is_dir():
+            scratch = None
         cmd = build_terminate_command(abaqus_cmd, job)
         try:
             proc = subprocess.run(
@@ -1333,6 +1681,26 @@ def resume_run(project: dict, job: str, raw_options: dict | None, abaqus_cmd: st
         options = normalize_options(merged, topology, solver=solver)
     else:
         options = normalize_options(rec.get("options") or {}, topology, solver=solver)
+    # Abaqus/Explicit recover reuses the existing partition/state files.  Our
+    # isolated tests showed that increasing cpus/domains (or switching
+    # parallel/mp_mode) on recover makes explicit.exe exit immediately, while
+    # keeping or reducing them works.  Enforce the safe subset up front.
+    base_opts = rec.get("options") or {}
+    for key, label in (("cpus", "使用核数 cpus"), ("domains", "计算域数 domains")):
+        try:
+            old_v = int(base_opts.get(key) or 0)
+        except Exception:
+            old_v = 0
+        new_v = int(options.get(key) or 0)
+        if old_v > 0 and new_v > old_v:
+            raise ValueError(
+                f"Abaqus recover 续算时{label}不能高于暂停前的 {old_v}（当前填 {new_v}）；"
+                "请保持或减少，否则恢复可能失败"
+            )
+    for key in ("parallel", "mp_mode"):
+        old_v = str(base_opts.get(key) or "")
+        if old_v and str(options.get(key) or "") != old_v:
+            raise ValueError(f"Abaqus recover 续算时不能改变 {key}（原为 {old_v}）；请保持原值")
     scratch = _resolve_scratch(options.get("scratch") or "", run_dir)
     options["scratch"] = str(scratch)
     log_name = rec.get("log") or f"{job}.console.log"
@@ -1362,7 +1730,9 @@ def summary_for_job(rec: dict | None) -> dict | None:
         return None
     opts = rec.get("options") or {}
     return {
-        "managed": True, "state": rec.get("state"), "solver": rec.get("solver"),
+        "managed": True, "origin": rec.get("origin") or "managed",
+        "external": rec.get("origin") == "external",
+        "state": rec.get("state"), "solver": rec.get("solver"),
         "source_job": rec.get("source_job"), "resume_count": rec.get("resume_count", 0),
         "cpus": opts.get("cpus"), "domains": opts.get("domains"),
         "affinity_label": opts.get("affinity_label", ""),

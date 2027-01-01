@@ -626,6 +626,7 @@ pre.log{background:#050c18;border:1px solid var(--line);border-radius:11px;paddi
 }
 /* ===== Simulation run control ===== */
 .pill.paused,.pill.pausing{color:#ffe4a1;background:rgba(255,200,87,.13);border-color:rgba(255,200,87,.30)}
+.pill.frozen{color:#c7e8ff;background:rgba(57,208,255,.12);border-color:rgba(57,208,255,.30)}
 .pill.paused .pd{animation:none}
 .project-badge.paused{background:rgba(255,200,87,.14);color:#ffe4a1}
 .btn.sim-accent{background:linear-gradient(135deg,#176f89,#1fae8c);border-color:transparent;color:#fff;box-shadow:0 8px 20px rgba(31,174,140,.18)}
@@ -1077,8 +1078,8 @@ function pct(x,d=1){return isNum(x)?(Number(x)*100).toFixed(d)+'%':'—'}
 function gb(x){return isNum(x)?Number(x).toFixed(1)+' GB':'—'}
 function duration(sec){if(!isNum(sec)||Number(sec)<0)return '—';let s=Math.round(Number(sec)),h=Math.floor(s/3600),m=Math.floor((s%3600)/60);if(h>=24){const d=Math.floor(h/24);return `${d}d ${h%24}h`}return h?`${h}h ${m}m`:`${m}m ${s%60}s`}
 function fmtWall(s){if(!isNum(s))return '—';const t=Math.round(Number(s));const h=Math.floor(t/3600),m=Math.floor((t%3600)/60),sec=t%60;return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`}
-function statusLabel(s){return {running:'计算中',pausing:'暂停中',paused:'已暂停',success:'已完成',failed:'失败',stopped:'未完成',queued:'排队中'}[s]||s}
-function statusIcon(s){return {running:'●',pausing:'⏸',paused:'⏸',success:'✓',failed:'!',stopped:'◌',queued:'…'}[s]||'•'}
+function statusLabel(s){return {running:'计算中',pausing:'暂停中',paused:'已暂停',frozen:'已冻结',success:'已完成',failed:'失败',stopped:'未完成',queued:'排队中'}[s]||s}
+function statusIcon(s){return {running:'●',pausing:'⏸',paused:'⏸',frozen:'❄',success:'✓',failed:'!',stopped:'◌',queued:'…'}[s]||'•'}
 function toast(msg,err=false){const t=$('#toast');t.textContent=msg;t.className='toast'+(err?' err':'');t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',5000)}
 
 // ===== Local host status bar (CPU / memory / GPU) =====
@@ -1196,7 +1197,7 @@ function renderHeader(){
   $('#projectPath').textContent=p.path;
   $('#projectNote').textContent=p.note?('备注：'+p.note):'';
   const hasRun=(ov.counts.running||0)+(ov.counts.pausing||0)>0;
-  const hasPaused=(ov.counts.paused||0)>0;
+  const hasPaused=((ov.counts.paused||0)+(ov.counts.frozen||0))>0;
   $('#statusChip').textContent=hasRun?'计算中':(hasPaused?'已暂停':'空闲');
   $('#statusChip').style.background=hasRun?'rgba(57,208,255,.14)':(hasPaused?'rgba(255,200,87,.13)':'rgba(142,168,202,.12)');
   $('#statusChip').style.color=hasRun?'#8ee7ff':(hasPaused?'#ffe4a1':'var(--muted)');
@@ -1210,7 +1211,7 @@ function renderHero(){
   let activeHtml='';
   if(active){
     const tf=active.time_fraction??0,strain=active.strain_now??0,target=active.inp.target_strain||.1;
-    const managedRun=active.control&&active.control.managed&&active.control.state==='running'&&active.status==='running';
+    const managedRun=active.control&&active.control.managed&&active.control.state==='running'&&active.status==='running'&&active.control.origin!=='external';
     activeHtml=`<div class="active-card">
       <div class="active-head">
         <div class="active-label"><span class="pulse"></span>${active.status==='pausing'?'正在等待保存断点':'当前计算'} · PID ${esc(active.active_pid||'—')}</div>
@@ -1266,7 +1267,7 @@ function renderJobs(){
   const ov=state.ov;
   $$('#filterTabs').forEach(x=>x.remove());
   const counts=ov.counts;
-  const filters=[['all','全部',ov.jobs.length],['running','计算中',(counts.running||0)+(counts.pausing||0)],['paused','已暂停',counts.paused||0],['success','已完成',counts.success||0],['error','异常',((counts.failed||0)+(counts.stopped||0))],['queued','排队',counts.queued||0]];
+  const filters=[['all','全部',ov.jobs.length],['running','计算中',(counts.running||0)+(counts.pausing||0)],['paused','已暂停',(counts.paused||0)+(counts.frozen||0)],['success','已完成',counts.success||0],['error','异常',((counts.failed||0)+(counts.stopped||0))],['queued','排队',counts.queued||0]];
   const tabs=document.createElement('div');tabs.className='filter-tabs';tabs.id='filterTabs';
   tabs.innerHTML=filters.map(([id,label,n])=>`<button type="button" data-filter="${id}" class="${state.filter===id?'active':''}">${label}<span>${n}</span></button>`).join('');
   $('.job-tools').insertBefore(tabs,$('.search'));
@@ -1274,7 +1275,7 @@ function renderJobs(){
   const q=state.search.trim().toLowerCase();
   let jobs=ov.jobs.filter(j=>{
     if(state.filter==='running'&&!['running','pausing'].includes(j.status))return false;
-    if(state.filter==='paused'&&!['paused','pausing'].includes(j.status))return false;
+    if(state.filter==='paused'&&!['paused','pausing','frozen'].includes(j.status))return false;
     if(state.filter==='success'&&j.status!=='success')return false;
     if(state.filter==='queued'&&j.status!=='queued')return false;
     if(state.filter==='error'&&!['failed','stopped'].includes(j.status))return false;
@@ -1287,9 +1288,9 @@ function renderJobs(){
     const tf=j.time_fraction,sf=j.strain_now!==null?j.strain_now/(j.inp.target_strain||.1):null;
     const m=j.metric||{};
     let metricMain='—',metricSub='暂无后处理指标';
-    if(['running','pausing','paused'].includes(j.status)){
+    if(['running','pausing','paused','frozen'].includes(j.status)){
       metricMain=num(j.sta.step_time_s,5)+' s';
-      metricSub=j.status==='paused'?'断点已保存 · 可在详情继续':(j.status==='pausing'?'正在保存断点…':'当前顶板分析时间');
+      metricSub=j.status==='paused'?'断点已保存 · 可在详情继续':(j.status==='pausing'?'正在保存断点…':(j.status==='frozen'?'已冻结（保留内存）':'当前顶板分析时间'));
     }else if(isNum(m.peak_force_N)){
       metricMain=Number(m.peak_force_N).toFixed(1)+' N';metricSub=`峰值 @ ${pct(m.peak_strain,1)}${isNum(m.max_KE_IE_after_3pct)?' · KE/IE '+pct(m.max_KE_IE_after_3pct,3):''}`;
     }
@@ -2760,7 +2761,7 @@ loadOverview();
 let simOptions=null,simOptionsProj='',simModalState={mode:'start',resumeJob:null,jobNameTouched:false};
 let simDetailTimer=null,simPausePollTimer=null;
 const SIM_PRIORITY_LABELS={normal:'普通',below_normal:'低于普通',above_normal:'高于普通',high:'高优先级'};
-const SIM_STATE_LABELS={running:'计算中',pausing:'暂停中（等待保存断点）',paused:'已暂停（断点已保存）',completed:'已完成',failed:'失败',stopped:'未完成',queued:'排队中',external:'外部运行中',none:'未受控'};
+const SIM_STATE_LABELS={running:'计算中',pausing:'暂停中（等待保存断点）',paused:'已暂停（断点已保存）',frozen:'已冻结（保留内存）',completed:'已完成',failed:'失败',stopped:'未完成',queued:'排队中',external:'外部运行中',none:'未受控'};
 
 function simShowError(msg){
   const el=$('#simError');if(!el)return;
@@ -2942,15 +2943,20 @@ async function openSimModal(mode,opts){
     simModalState={mode:mode==='resume'?'resume':'start',resumeJob:opts.job||null};
     const prefs=simOptions.prefs||{};
     if(mode==='resume'){
-      $('#simNote').innerHTML='当前作业已暂停，断点保存在运行目录的 .abq / .mdl / .pac / .stt 等文件中。继续时调用 <b>abaqus job=&lt;作业名&gt; recover</b>，从最近断点恢复并应用修改后的并行与 CPU 绑定参数；不会重新复制 INP，也不会改动源作业目录。断点暂停/恢复当前支持 Abaqus/Explicit。';
+      $('#simNote').innerHTML='当前作业已暂停，断点保存在运行目录的 .abq / .mdl / .pac / .stt 等文件中。继续时调用 <b>abaqus job=&lt;作业名&gt; recover</b>，从最近断点恢复；不会重新复制 INP，也不会改动源作业目录。<br>注意：Abaqus recover 续算时使用核数 <b>cpus</b> 和计算域数 <b>domains</b> 不能高于暂停前，<b>parallel / mp_mode</b> 需保持原值（可调整 CPU 绑定、进程优先级、内存/GPU 等）；否则恢复可能失败。断点暂停/恢复当前支持 Abaqus/Explicit。';
       $('#simModalTitle').textContent='▶ 调整参数并从断点继续';
-      $('#simModalSub').textContent='作业 '+String(opts.job||'')+' · 使用 abaqus recover 从最近保存的断点继续，可修改并行与 CPU 绑定参数';
+      $('#simModalSub').textContent='作业 '+String(opts.job||'')+' · 使用 abaqus recover 从最近保存的断点继续；可调整 CPU 绑定/优先级，核数与域数不可高于暂停前';
       $('#simTopGrid').style.display='none';
       const c=opts.control||(state.detail&&state.detail.control)||{};
       $('#simSource').disabled=true;$('#simJobName').disabled=true;
       $('#simJobName').value=String(opts.job||'');
       simFillForm(c.options||{});
       $('#simScratch').value=String((c.options&&c.options.scratch)||'');
+      simUpdateDeps();
+      const baseOpts=c.options||{};
+      if(isNum(baseOpts.cpus))$('#simCpus').max=String(Number(baseOpts.cpus));
+      if(isNum(baseOpts.domains))$('#simDomains').max=String(Number(baseOpts.domains));
+      $('#simParallel').disabled=true;$('#simMpMode').disabled=true;
       submit.textContent='▶ 从断点继续';
       submit.disabled=!(c.can_resume!==false);
     }else{
@@ -2984,6 +2990,9 @@ async function simSubmit(e){
   let payload={project:state.projId},url='/api/sim/start';
   if(mode==='resume'){
     if(!simModalState.resumeJob){simShowError('缺少要恢复的作业名。');return}
+    const base=(state.detail&&state.detail.control&&state.detail.control.managed)?state.detail.control.options:{};
+    if(base&&isNum(base.cpus)&&options.cpus>Number(base.cpus)){simShowError('Abaqus recover 续算时使用核数 cpus 不能高于暂停前的 '+base.cpus+'；请保持或减少。');return}
+    if(base&&isNum(base.domains)&&options.domains>Number(base.domains)){simShowError('Abaqus recover 续算时计算域数 domains 不能高于暂停前的 '+base.domains+'；请保持或减少。');return}
     payload.job=simModalState.resumeJob;payload.options=options;url='/api/sim/resume';
   }else{
     const src=simSelectedSource();const job=$('#simJobName').value.trim();
@@ -3058,32 +3067,92 @@ function simOptsPairs(o){
 function simOptsKv(o){
   return simOptsPairs(o).map(([k,v])=>`<div class="k">${esc(k)}</div><div class="v">${esc(v===null||v===undefined||v===''?'—':v)}</div>`).join('');
 }
+async function externalAction(job,dir,action,btn,openResume){
+  const old=btn?btn.textContent:'';
+  if(btn){btn.disabled=true;btn.textContent=action==='freeze'?'正在冻结…':action==='unfreeze'?'正在解冻…':action==='adopt_pause'?'正在接管并等待断点…':'正在接管断点…'}
+  try{
+    const d=await api('/api/sim/external',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({project:state.projId,job:job,dir:dir||'',action:action})});
+    const msg=action==='freeze'?`已冻结 ${job}：CPU 已释放，进程与内存保留，可随时解冻继续`
+      :action==='unfreeze'?`已解冻并继续：${job}`
+      :action==='adopt_pause'?`已接管 ${job}：正在等待下一个断点保存点并暂停…`
+      :`已接管外部作业断点：${job}`;
+    toast(msg);
+    if(state.detail&&state.detail.job===job){state.detail.control=d.control;renderDetail();}
+    loadOverview(true);
+    if(action==='adopt_pause')simStartPausePoll();
+    if(openResume&&d.control&&d.control.can_resume)openSimModal('resume',{job:job,control:d.control});
+  }catch(e){
+    toast('外部任务控制失败：'+e.message,true);
+    if(btn){btn.disabled=false;btn.textContent=old}
+  }
+}
 function simRenderControl(j){
   const box=$('#simControl');if(!box||!j)return;
   const c=j.control||{};
   if(!c.managed){
+    if(!c.external){box.innerHTML='<div class="box"><h4>任务控制</h4><div class="note-box">暂无控制信息</div></div>';return}
+    const ext=c.external_info||{};
     const hasInp=!!(j.inp&&j.inp.exists);
-    box.innerHTML=`<div class="box"><h4>任务控制</h4>
-      <div class="note-box" style="margin-bottom:12px">该作业不是由工作台受控启动的任务（可能是外部脚本或 Abaqus/CAE 启动）。工作台不会对它发送暂停、终止命令，也不会修改它的输入文件或占用它的进程。</div>
-      <div class="sim-note" style="margin-top:0">如需可调参数、可暂停/断点续算，请以它的 INP 为模板创建独立副本：工作台会复制到 <b>console_runs/新作业名/</b> 并注入重启动卡片，原作业目录完全只读。</div>
-      <div class="sim-actions"><button type="button" class="btn sim-accent" id="ctrlStartCopyBtn" ${hasInp?'':'disabled'}>▶ 以该作业 INP 启动受控副本</button>${hasInp?'':'<span class="form-hint">该作业缺少 INP 文件，无法创建副本</span>'}</div>
-    </div>`;
-    const b=$('#ctrlStartCopyBtn');if(b)b.onclick=()=>openSimModal('start',{sourceJob:j.job,sourceDir:j.dir||''});
+    const running=!!ext.running;
+    const solverLabel=ext.solver==='explicit'?'Abaqus/Explicit':(ext.solver==='standard'?'Abaqus/Standard':'未知');
+    const cp=(ext.restart_points||[]).map(p=>`<span class="sim-cp">#${esc(p.number)} @ t=${esc(Number(p.time_s).toExponential(3))} s</span>`).join('');
+    const actions=
+      (ext.can_freeze?`<button type="button" class="btn sim-pause" id="extFreezeBtn" title="调用 abaqus suspend：立即释放 CPU，进程与数据仍保留在内存中，可再次解冻继续">❄ 冻结进程（保留内存）</button>`:'')+
+      (ext.can_adopt_pause?`<button type="button" class="btn sim-pause" id="extAdoptPauseBtn" title="接管外部作业并等待下一个 Restart Number 断点写入磁盘后暂停">⏸ 接管并安全暂停（保存断点）</button>`:'')+
+      (ext.can_adopt_resume?`<button type="button" class="btn primary" id="extAdoptResumeBtn" title="接管已有断点数据，可调整并行参数后用 recover 继续">▶ 接管并从断点继续（可调参数）</button>`:'')+
+      (hasInp?`<button type="button" class="btn" id="ctrlStartCopyBtn">▶ 以该作业 INP 启动受控副本</button>`:'');
+    const info=[
+      ['运行状态',running?'外部运行中':(ext.sta_success?'已完成':'未运行/已停止')],
+      ['PID',ext.pid||'—'],
+      ['求解器',solverLabel],
+      ['重启动写出',ext.restart_write?'ON（可保存磁盘断点）':'OFF（无磁盘断点数据）'],
+      ['断点数量',String(ext.restart_count||0)],
+      ['最近断点',ext.last_checkpoint?`#${ext.last_checkpoint.number} @ t=${Number(ext.last_checkpoint.time_s).toExponential(3)} s`:'无'],
+      ['重启动文件',ext.checkpoint_files_ok?'完整':((ext.checkpoint_missing||[]).length?('缺少 '+(ext.checkpoint_missing||[]).join(',')):'—')]
+    ].map(([k,v])=>`<div class="k">${esc(k)}</div><div class="v">${esc(v)}</div>`).join('');
+    const hint=ext.pause_block_reason||(running?'外部启动的作业：可先冻结进程（保留内存）立即暂停 CPU，再解冻用同一进程继续；检测到重启动写出开启时，也可接管并安全暂停（保存断点）。':(ext.can_adopt_resume?'检测到可恢复断点：可接管后用 recover 从断点继续。':(ext.sta_success?'作业已成功完成，无需恢复；可基于其 INP 启动新受控副本。':'当前没有可用的外部控制操作；可基于其 INP 启动新受控副本。')));
+    box.innerHTML=`<div class="sim-status-banner">
+        <div><div class="state"><span class="pill ${running?'running':'stopped'}"><span class="pd"></span>${running?'外部运行中':(ext.sta_success?'已完成':'外部作业')}</span></div><div class="hint">${esc(hint)}</div></div>
+        <div class="sim-actions" style="margin:0">${actions||'<span class="form-hint" style="margin:0">当前没有可用的外部控制操作</span>'}</div>
+      </div>
+      <div class="detail-grid">
+        <div class="box"><h4>外部作业信息</h4><div class="kv">${info}</div>
+          <h4 style="margin-top:14px">断点保存点（共 ${esc(ext.restart_count||0)} 个）</h4>
+          <div class="sim-cp-list">${cp||'<span class="form-hint" style="margin:0">暂无 Restart Number 断点。冻结模式不需要断点，但会保留内存；关机或结束进程后无法从中间恢复。</span>'}</div>
+        </div>
+        <div class="box"><h4>检测到的启动参数</h4><div class="kv">${simOptsKv(ext.options||{})}</div>
+          <div class="sim-note">“冻结进程”调用 <b>abaqus suspend</b>：立即释放 CPU，但 Abaqus 进程仍驻留内存；解冻用 <b>abaqus resume</b> 在原进程继续，不是磁盘断点。“安全暂停”需要该作业启动时已开启 <b>*RESTART, WRITE</b>（.com 中 restartWrite=ON）；暂停时等待下一个 Restart Number 落盘后正常退出，之后才可用 recover 继续。</div>
+        </div>
+      </div>`;
+    const fb=$('#extFreezeBtn');if(fb)fb.onclick=()=>externalAction(j.job,j.dir||'','freeze',fb);
+    const ap=$('#extAdoptPauseBtn');if(ap)ap.onclick=()=>externalAction(j.job,j.dir||'','adopt_pause',ap);
+    const ar=$('#extAdoptResumeBtn');if(ar)ar.onclick=()=>externalAction(j.job,j.dir||'','adopt_paused',ar,true);
+    const copyBtn=$('#ctrlStartCopyBtn');if(copyBtn)copyBtn.onclick=()=>openSimModal('start',{sourceJob:j.job,sourceDir:j.dir||''});
     return;
   }
+  const isExt=c.origin==='external';
   const st=c.state||'running';
   const label=SIM_STATE_LABELS[st]||st;
   let hint='',actions='';
   if(st==='running'){
-    hint=c.solver==='explicit'?'受控运行中。点击暂停后，工作台会等待下一个断点保存点写入磁盘，再让 Abaqus 正常退出，可从断点恢复。':'Abaqus/Standard 作业运行中。'+c.pause_reason;
-    actions=`<button type="button" class="btn sim-pause" id="ctrlPauseBtn" ${c.can_pause?'':'disabled'}>⏸ 暂停并保存断点</button>`+
+    if(isExt){
+      hint=c.can_pause?'外部作业已接管并正在运行。可“冻结进程”（保留内存，不落盘）或“暂停并保存断点”（等待下一个 Restart Number 落盘后正常退出，可 recover 继续）。':(c.pause_reason||'外部作业已接管并正在运行；当前仅支持冻结（保留内存）。');
+    }else{
+      hint=c.solver==='explicit'?'受控运行中。点击暂停后，工作台会等待下一个断点保存点写入磁盘，再让 Abaqus 正常退出，可从断点恢复。':'Abaqus/Standard 作业运行中。'+c.pause_reason;
+    }
+    actions=
+      (c.can_freeze?`<button type="button" class="btn sim-pause" id="ctrlFreezeBtn">❄ 冻结进程（保留内存）</button>`:'')+
+      `<button type="button" class="btn sim-pause" id="ctrlPauseBtn" ${c.can_pause?'':'disabled'}>⏸ 暂停并保存断点</button>`+
       `<button type="button" class="btn" id="ctrlNewRunBtn">＋ 同参数新作业</button>`+
-      (c.can_pause?'':`<span class="form-hint" style="margin:0">${esc(c.pause_reason||'当前不可暂停')}</span>`);
+      (!c.can_pause&&!isExt?`<span class="form-hint" style="margin:0">${esc(c.pause_reason||'当前不可暂停')}</span>`:'');
   }else if(st==='pausing'){
     hint='正在等待下一个断点保存点落盘（Restart Number 增加）并通知 Abaqus 正常退出；此过程不会丢进度，请稍候…';
     actions=`<button type="button" class="btn sim-pause" disabled>⏳ 正在保存断点并暂停…</button>`;
+  }else if(st==='frozen'){
+    hint='外部作业已冻结：CPU 已释放，但 Abaqus 进程与内存仍保留，不是磁盘断点。点击“解冻并继续”会用原进程恢复计算；请勿关闭电脑或手动结束进程。';
+    actions=`<button type="button" class="btn primary" id="ctrlUnfreezeBtn">▶ 解冻并继续（原进程）</button><button type="button" class="btn" id="ctrlNewRunBtn">＋ 新作业</button>`;
   }else if(st==='paused'){
-    hint=c.can_resume?'断点已保存到磁盘，可直接继续，也可以调整核数、计算域数、CPU 绑定等参数后再恢复。':'断点文件不完整，暂时无法恢复：'+(c.pause_reason||'');
+    hint=c.can_resume?(isExt?'外部作业的断点已接管并保存到磁盘。可直接继续，也可以调整核数、计算域数、CPU 绑定等参数后 recover 恢复。':'断点已保存到磁盘，可直接继续，也可以调整核数、计算域数、CPU 绑定等参数后再恢复。'):'断点文件不完整，暂时无法恢复：'+(c.pause_reason||'');
     actions=`<button type="button" class="btn primary" id="ctrlResumeDirectBtn" ${c.can_resume?'':'disabled'}>▶ 直接继续（沿用当前参数）</button>`+
       `<button type="button" class="btn" id="ctrlResumeEditBtn" ${c.can_resume?'':'disabled'}>⚙ 调整参数并继续</button>`+
       `<button type="button" class="btn" id="ctrlNewRunBtn">＋ 新作业</button>`;
@@ -3091,7 +3160,7 @@ function simRenderControl(j){
     hint='作业已成功完成，无需继续。';
     actions=`<button type="button" class="btn sim-accent" id="ctrlNewRunBtn">▶ 同参数再启动新作业</button>`;
   }else{
-    hint='任务当前状态：'+label+(c.last_error?'（'+c.last_error+'）':'')+'。可查看「日志」标签页了解详情，或重新启动受控作业。';
+    hint='任务当前状态：'+label+(c.last_error?'（'+c.last_error+'）':'')+'。可查看“日志”标签页了解详情，或重新启动受控作业。';
     actions=`<button type="button" class="btn sim-accent" id="ctrlNewRunBtn">▶ 重新启动受控作业</button>`;
   }
   const cp=(c.restart_points||[]).map(p=>`<span class="sim-cp">#${esc(p.number)} @ t=${esc(Number(p.time_s).toExponential(3))} s</span>`).join('');
@@ -3099,7 +3168,7 @@ function simRenderControl(j){
   const infoObj={
     state:label,
     pid:c.pid||'—',
-    source_job:c.source_job||'—',
+    source_job:isExt?'外部作业（已接管）':(c.source_job||'—'),
     solver:c.solver==='explicit'?'Abaqus/Explicit':(c.solver==='standard'?'Abaqus/Standard':'—'),
     started_at:c.started_at||'—',
     paused_at:c.paused_at||'—',
@@ -3107,10 +3176,9 @@ function simRenderControl(j){
     last_checkpoint:c.last_checkpoint?`#${c.last_checkpoint.number} @ t=${Number(c.last_checkpoint.time_s).toExponential(3)} s`:'尚无',
     input_file:c.input_file||'—'
   };
-  const infoKv=Object.entries(infoObj).map(([k,v])=>{
-    const labels={state:'当前状态',pid:'受控 PID',source_job:'源 INP 作业',solver:'求解器',started_at:'启动时间',paused_at:'暂停时间',resumed_at:'最近恢复',last_checkpoint:'最近断点',input_file:'运行输入文件'};
-    return `<div class="k">${esc(labels[k]||k)}</div><div class="v">${esc(v)}</div>`;
-  }).join('');
+  if(isExt&&c.freeze_count)infoObj.freeze_count=`已冻结/解冻 ${c.freeze_count} 次`;
+  const labels={state:'当前状态',pid:'受控 PID',source_job:'任务来源',solver:'求解器',started_at:'启动时间',paused_at:'暂停时间',resumed_at:'最近恢复',last_checkpoint:'最近断点',input_file:'运行输入文件',freeze_count:'冻结记录'};
+  const infoKv=Object.entries(infoObj).map(([k,v])=>`<div class="k">${esc(labels[k]||k)}</div><div class="v">${esc(v)}</div>`).join('');
   box.innerHTML=`<div class="sim-status-banner">
       <div><div class="state"><span class="pill ${st}"><span class="pd"></span>${esc(label)}</span></div><div class="hint">${esc(hint)}</div></div>
       <div class="sim-actions" style="margin:0">${actions}</div>
@@ -3125,6 +3193,8 @@ function simRenderControl(j){
     </div>
     <div class="box" style="margin-top:14px"><h4>控制记录</h4>${hist?`<ul class="sim-hist">${hist}</ul>`:'<div class="form-hint" style="margin:0">暂无控制记录</div>'}</div>`;
   const pauseBtn=$('#ctrlPauseBtn');if(pauseBtn)pauseBtn.onclick=()=>pauseSimJob(j.job);
+  const freezeBtn=$('#ctrlFreezeBtn');if(freezeBtn)freezeBtn.onclick=()=>externalAction(j.job,j.dir||c.dir||'','freeze',freezeBtn);
+  const unfreezeBtn=$('#ctrlUnfreezeBtn');if(unfreezeBtn)unfreezeBtn.onclick=()=>externalAction(j.job,j.dir||c.dir||'','unfreeze',unfreezeBtn);
   const resumeBtn=$('#ctrlResumeDirectBtn');if(resumeBtn)resumeBtn.onclick=()=>resumeDirect(j.job);
   const editBtn=$('#ctrlResumeEditBtn');if(editBtn)editBtn.onclick=()=>openSimModal('resume',{job:j.job,control:c});
   const newBtn=$('#ctrlNewRunBtn');if(newBtn)newBtn.onclick=()=>openSimModal('start',{sourceJob:c.source_job||j.job,sourceDir:c.source_dir||j.dir||'',options:c.options||{}});
